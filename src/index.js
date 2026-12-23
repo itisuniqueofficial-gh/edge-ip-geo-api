@@ -1,5 +1,6 @@
 import { getConfig } from './lib/config.js';
 import { extractMetadata } from './lib/cloudflare.js';
+import { getClientIP, ipDetectionHeader } from './lib/ip.js';
 import { resolveCors, isPreflight } from './lib/cors.js';
 import { API_VERSION, getEndpointByPath, getEndpoints } from './lib/endpoints.js';
 import {
@@ -140,6 +141,8 @@ function handleUtility(path, request, url, config, corsDecision) {
       return handleStatus(request, url, corsDecision);
     case '/version':
       return handleVersion(request, url, corsDecision);
+    case '/diagnostics':
+      return handleDiagnostics(request, config, corsDecision);
     case '/robots.txt':
       return handleRobots(request, corsDecision);
     case '/sitemap.xml':
@@ -234,6 +237,34 @@ function handleVersion(request, url, corsDecision) {
   });
 }
 
+/**
+ * Safe production diagnostics: describes detection state and header presence
+ * only. Never includes actual IP addresses or sensitive request headers.
+ */
+function handleDiagnostics(request, config, corsDecision) {
+  if (!isMethodAllowed(request, ['GET'])) {
+    return methodNotAllowedResponse(request, new URL(request.url), corsDecision);
+  }
+  const detection = getClientIP(request, { trustProxyHeaders: config.trustProxyHeaders });
+  const payload = {
+    success: true,
+    status: detection.status,
+    reason: detection.reason,
+    source: detection.source,
+    version: detection.version,
+    cfMetadataPresent: detection.diagnostics.cfMetadataPresent,
+    trustProxyHeaders: detection.diagnostics.trustProxyHeaders,
+    headers: detection.diagnostics.headers,
+    hint:
+      detection.status === 'ok'
+        ? 'Trusted client IP metadata reached the Worker.'
+        : 'No valid trusted client IP reached the Worker. Check Cloudflare Rules → Transform Rules → Managed Transforms ("Remove visitor IP headers" must be off) and any custom Transform Rules removing CF-Connecting-IP, CF-Connecting-IPv6, or True-Client-IP.'
+  };
+  return respond(request, new URL(request.url), corsDecision, payload, {
+    extraHeaders: { 'X-IP-Detection': ipDetectionHeader(detection) }
+  });
+}
+
 function handleRobots(request, corsDecision) {
   if (request.method.toUpperCase() !== 'GET' && request.method.toUpperCase() !== 'HEAD') {
     return methodNotAllowedResponse(request, new URL(request.url), corsDecision);
@@ -248,6 +279,7 @@ function handleRobots(request, corsDecision) {
     'Disallow: /http',
     'Disallow: /tls',
     'Disallow: /headers',
+    'Disallow: /diagnostics',
     'Sitemap: https://ip.itisuniqueofficial.com/sitemap.xml',
     ''
   ].join('\n');
@@ -322,7 +354,13 @@ function handleApi(endpoint, request, url, config, corsDecision) {
 
   const meta = extractMetadata(request, config);
   const value = endpoint.handler(meta, request, url, config);
-  return respondValue(request, corsDecision, value, { format, pretty: wantsPretty(url) });
+  return respondValue(request, corsDecision, value, {
+    format,
+    pretty: wantsPretty(url),
+    extraHeaders: {
+      'X-IP-Detection': ipDetectionHeader({ status: meta.ipStatus, reason: meta.ipReason })
+    }
+  });
 }
 
 function notAcceptableMessage(format) {
@@ -331,7 +369,13 @@ function notAcceptableMessage(format) {
     : 'Not acceptable: no supported representation matches the Accept header.';
 }
 
-function respond(request, url, corsDecision, payload, { cacheControl = 'no-store' } = {}) {
+function respond(
+  request,
+  url,
+  corsDecision,
+  payload,
+  { cacheControl = 'no-store', extraHeaders } = {}
+) {
   const format = resolveFormat(request, url);
   if (!format.acceptable) {
     return notAcceptableResponse(
@@ -347,7 +391,8 @@ function respond(request, url, corsDecision, payload, { cacheControl = 'no-store
   return respondValue(request, corsDecision, payload, {
     format,
     pretty: wantsPretty(url),
-    cacheControl
+    cacheControl,
+    extraHeaders
   });
 }
 
@@ -355,9 +400,9 @@ function respondValue(
   request,
   corsDecision,
   value,
-  { format, pretty = false, cacheControl = 'no-store' } = {}
+  { format, pretty = false, cacheControl = 'no-store', extraHeaders } = {}
 ) {
-  const options = { corsDecision, cacheControl, varyAccept: true };
+  const options = { corsDecision, cacheControl, varyAccept: true, extraHeaders };
   let res;
   if (format.representation === 'plain') {
     res = textResponse(toPlainText(value), options);

@@ -62,7 +62,7 @@ export function applyCorsHeaders(headers, corsDecision = {}) {
   // Expose common headers so browser clients can read them.
   headers.set(
     'Access-Control-Expose-Headers',
-    'Content-Type, Content-Length, X-Request-Id, X-Response-Time'
+    'Content-Type, Content-Length, X-Request-Id, X-Response-Time, X-IP-Detection'
   );
 
   return headers;

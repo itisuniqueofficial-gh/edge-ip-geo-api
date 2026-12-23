@@ -4,7 +4,9 @@ import {
   isValidIp,
   getIpVersion,
   getPublicIpVersion,
-  getClientIp
+  getClientIp,
+  getClientIP,
+  ipDetectionHeader
 } from '../src/lib/ip.js';
 
 describe('IP utilities', () => {
@@ -177,6 +179,123 @@ describe('IP utilities', () => {
         {}
       );
       expect(result).toEqual({ ip: null, source: 'none' });
+    });
+  });
+
+  describe('getClientIP (centralized detection + diagnostics)', () => {
+    function req(headers = {}, options = {}) {
+      const init = { headers };
+      if (Object.prototype.hasOwnProperty.call(options, 'cf')) {
+        init.cf = options.cf;
+      }
+      return new Request('https://example.test', init);
+    }
+
+    it('validates IPv4 and identifies version 4', () => {
+      const result = getClientIP(req({ 'CF-Connecting-IP': '203.0.113.10' }));
+      expect(result.ip).toBe('203.0.113.10');
+      expect(result.version).toBe(4);
+      expect(result.source).toBe('cf-connecting-ip');
+      expect(result.status).toBe('ok');
+      expect(result.reason).toBe('cf-connecting-ip');
+      expect(ipDetectionHeader(result)).toBe('ok:cf-connecting-ip');
+    });
+
+    it('validates compressed IPv6 and identifies version 6', () => {
+      const result = getClientIP(req({ 'CF-Connecting-IP': '2001:db8::1' }));
+      expect(result.ip).toBe('2001:db8::1');
+      expect(result.version).toBe(6);
+      expect(result.status).toBe('ok');
+    });
+
+    it('validates expanded IPv6 and normalizes it', () => {
+      const result = getClientIP(
+        req({ 'CF-Connecting-IP': '2001:0db8:0000:0000:0000:0000:0000:0001' })
+      );
+      expect(result.ip).toBe('2001:db8::1');
+      expect(result.version).toBe(6);
+      expect(result.status).toBe('ok');
+    });
+
+    it('normalizes IPv4-mapped IPv6 to IPv4 version 4', () => {
+      const result = getClientIP(req({ 'CF-Connecting-IP': '::ffff:203.0.113.10' }));
+      expect(result.ip).toBe('203.0.113.10');
+      expect(result.version).toBe(4);
+      expect(result.status).toBe('ok');
+    });
+
+    it('reports invalid IPv4 without trusting forwarding headers', () => {
+      const result = getClientIP(
+        req({
+          'CF-Connecting-IP': '999.1.2.3',
+          'X-Forwarded-For': '198.51.100.1',
+          'X-Real-IP': '198.51.100.2'
+        })
+      );
+      expect(result.ip).toBeNull();
+      expect(result.version).toBeNull();
+      expect(result.status).toBe('invalid');
+      expect(result.reason).toBe('invalid-cf-connecting-ip');
+      expect(result.diagnostics.headers.cfConnectingIp).toBe('invalid');
+      expect(result.diagnostics.headers.xForwardedFor).toBe('untrusted');
+      expect(ipDetectionHeader(result)).toBe('invalid:invalid-cf-connecting-ip');
+    });
+
+    it('reports invalid IPv6 without fabricating an address', () => {
+      const result = getClientIP(req({ 'CF-Connecting-IP': '2001:db8:::1' }));
+      expect(result.ip).toBeNull();
+      expect(result.version).toBeNull();
+      expect(result.status).toBe('invalid');
+      expect(result.reason).toBe('invalid-cf-connecting-ip');
+    });
+
+    it('reports missing trusted IP metadata distinctly from invalid values', () => {
+      const result = getClientIP(req({}, { cf: { colo: 'CDG' } }));
+      expect(result.ip).toBeNull();
+      expect(result.version).toBeNull();
+      expect(result.source).toBe('none');
+      expect(result.status).toBe('missing');
+      expect(result.reason).toBe('missing-trusted-ip-headers');
+      expect(result.diagnostics.cfMetadataPresent).toBe(true);
+      expect(result.diagnostics.headers).toEqual({
+        cfConnectingIp: 'absent',
+        cfConnectingIpv6: 'absent',
+        trueClientIp: 'absent',
+        xRealIp: 'untrusted',
+        xForwardedFor: 'untrusted'
+      });
+      expect(ipDetectionHeader(result)).toBe('missing:missing-trusted-ip-headers');
+    });
+
+    it('handles empty and whitespace-only CF-Connecting-IP', () => {
+      for (const value of ['', '   ']) {
+        const result = getClientIP(req({ 'CF-Connecting-IP': value }));
+        expect(result.ip).toBeNull();
+        expect(result.status).toBe('missing');
+        expect(result.diagnostics.headers.cfConnectingIp).toBe('absent');
+      }
+    });
+
+    it('never records actual IP addresses in diagnostics', () => {
+      const ips = ['203.0.113.10', '2001:db8::1', '240.0.0.1'];
+      const result = getClientIP(
+        req(
+          {
+            'CF-Connecting-IP': ips[0],
+            'CF-Connecting-IPv6': ips[1],
+            'True-Client-IP': ips[2],
+            'X-Forwarded-For': '198.51.100.9'
+          },
+          { cf: { colo: 'CDG' } }
+        ),
+        { trustProxyHeaders: true }
+      );
+      const serialized =
+        JSON.stringify(result.diagnostics) + JSON.stringify(ipDetectionHeader(result));
+      for (const ip of ips) {
+        expect(serialized).not.toContain(ip);
+      }
+      expect(serialized).not.toContain('198.51.100.9');
     });
   });
 });

@@ -10,6 +10,7 @@ const UTILITY_PATHS = new Set([
   '/health',
   '/status',
   '/version',
+  '/diagnostics',
   '/robots.txt',
   '/sitemap.xml',
   '/favicon.ico'

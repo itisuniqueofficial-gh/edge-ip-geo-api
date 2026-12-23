@@ -350,7 +350,10 @@ echo $data['country'] . PHP_EOL;</code></pre>
 
         <section id="ip-behavior" class="card">
           <h2>IPv4 &amp; IPv6 behavior</h2>
-          <p>Both IPv4 and IPv6 clients are supported, including compressed, expanded, and IPv4-mapped IPv6 addresses. <code>/ip/version</code> returns <code>4</code> or <code>6</code> based on the normalized client IP. When the client IP cannot be determined from trusted metadata, IP-dependent fields are <code>null</code> (never guessed).</p>
+          <p>Both IPv4 and IPv6 clients are supported, including compressed, expanded, and IPv4-mapped IPv6 addresses. <code>/ip/version</code> returns <code>4</code> or <code>6</code> based on the same validated detection used by <code>/ip</code>. When the client IP cannot be determined from trusted metadata, IP-dependent fields are <code>null</code> (never guessed).</p>
+          <div class="note">
+            <strong>Production diagnostics:</strong> Every API response includes <code>X-IP-Detection</code> (<code>ok</code>, <code>missing</code>, or <code>invalid</code> plus a reason token). <code>GET /diagnostics</code> reports detection status and header presence states without exposing IP addresses or sensitive headers. If <code>/ip</code> returns <code>null</code> on Cloudflare, disable <strong>Rules &rarr; Transform Rules &rarr; Managed Transforms &rarr; Remove visitor IP headers</strong> (and any custom rule deleting <code>CF-Connecting-IP</code>, <code>CF-Connecting-IPv6</code>, or <code>True-Client-IP</code>). <code>request.cf</code> provides geolocation and connection metadata but never the client IP.
+          </div>
         </section>
 
         <section id="notes" class="card">

@@ -64,6 +64,7 @@ Edge IP Geo API returns the caller's IP address and Cloudflare-derived geolocati
 | `/health`      | Health check                                             |
 | `/status`      | Service status                                           |
 | `/version`     | API version                                              |
+| `/diagnostics` | Safe IP-detection diagnostics (no IP values or secrets)  |
 | `/robots.txt`  | Robots file (allows docs, blocks personalized endpoints) |
 | `/sitemap.xml` | XML sitemap for documentation                            |
 | `/favicon.ico` | Favicon                                                  |
@@ -166,7 +167,11 @@ The API uses trusted Cloudflare metadata as the primary source of client IP info
 
 > Only enable `TRUST_PROXY_HEADERS` when the Worker is behind a trusted proxy you control.
 >
-> **If `/ip` returns `null` on Cloudflare:** open the Cloudflare dashboard → **Rules → Transform Rules → Managed Transforms**, and make sure **"Remove visitor IP headers"** is **off** (also check any custom Transform Rules that delete `CF-Connecting-IP`, `CF-Connecting-IPv6`, or `True-Client-IP`). That transform intentionally strips visitor IP headers while still leaving `request.cf` location data available, so the Worker has no trusted IP to return.
+> **If `/ip` returns `null` on Cloudflare:** open the Cloudflare dashboard → **Rules → Transform Rules → Managed Transforms**, and make sure **"Remove visitor IP headers"** is **off** (also check any custom Transform Rules that delete `CF-Connecting-IP`, `CF-Connecting-IPv6`, or `True-Client-IP`). That transform intentionally strips visitor IP headers while still leaving `request.cf` location data available, so the Worker has no trusted IP to return. `request.cf` never contains the client IP itself, so this is a zone configuration issue that cannot be repaired inside Worker code.
+
+### Diagnostics
+
+All API responses include a non-identifying `X-IP-Detection` header (`ok:<source>`, `missing:missing-trusted-ip-headers`, or `invalid:<reason>`). `GET /diagnostics` returns structured JSON with the detection `status`, `reason`, `source`, `version`, `cfMetadataPresent`, and header presence states (`present`, `absent`, `invalid`, `untrusted`). It never returns actual IP addresses or sensitive headers, is `no-store` / `noindex, nofollow`, and is disallowed in `/robots.txt`.
 
 ## Configuration
 

@@ -5,7 +5,7 @@
  * headers. Never fabricates missing values.
  */
 
-import { getClientIp, getIpVersion, getPublicIpVersion, normalizeIp } from './ip.js';
+import { getClientIP, normalizeIp } from './ip.js';
 
 function asString(value) {
   return typeof value === 'string' && value.trim() !== '' ? value : null;
@@ -83,7 +83,8 @@ function getLongitude(cf) {
 
 export function extractMetadata(request, config) {
   const cf = request.cf && typeof request.cf === 'object' ? request.cf : {};
-  const { ip, source } = getClientIp(request, { trustProxyHeaders: config.trustProxyHeaders });
+  const clientIp = getClientIP(request, { trustProxyHeaders: config.trustProxyHeaders });
+  const { ip, version, source, status, reason, diagnostics } = clientIp;
 
   const country = asString(cf?.country);
   const continent = asString(cf?.continent);
@@ -113,8 +114,11 @@ export function extractMetadata(request, config) {
   return {
     ip,
     ipSource: source,
-    ipVersion: ip ? getPublicIpVersion(ip) : null,
-    ipVersionRaw: ip ? getIpVersion(ip) : null,
+    ipVersion: version,
+    ipVersionRaw: version,
+    ipStatus: status,
+    ipReason: reason,
+    ipDiagnostics: diagnostics,
     country,
     continent,
     region,
