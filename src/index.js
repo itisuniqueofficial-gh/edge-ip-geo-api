@@ -152,8 +152,6 @@ function handleUtility(path, request, url, config, corsDecision) {
       return handleRobots(request, corsDecision);
     case '/sitemap.xml':
       return handleSitemap(request, config, corsDecision);
-    case '/__diag':
-      return handleDiag(request, corsDecision);
     case '/favicon.ico':
       return handleFavicon(request, corsDecision);
     default:
@@ -289,23 +287,6 @@ function handleSitemap(request, config, corsDecision) {
     cacheControl: 'public, max-age=3600, s-maxage=86400'
   });
   return maybeHead(request, new Response(body, { status: 200, headers }));
-}
-
-function handleDiag(request, corsDecision) {
-  const cfHeaderNames = [...request.headers.keys()]
-    .filter((key) => key.startsWith('cf-') || key.startsWith('x-'))
-    .sort();
-  const cfKeys = request.cf && typeof request.cf === 'object' ? Object.keys(request.cf).sort() : [];
-  const payload = {
-    cfHeaderNames,
-    cfKeys,
-    hasConnectingIp: request.headers.has('CF-Connecting-IP'),
-    hasXRealIp: request.headers.has('X-Real-IP'),
-    hasXff: request.headers.has('X-Forwarded-For')
-  };
-  const headers = new Headers();
-  withCommonHeaders(headers, { contentType: 'application/json; charset=utf-8', corsDecision });
-  return new Response(JSON.stringify(payload, null, 2), { status: 200, headers });
 }
 
 function handleFavicon(request, corsDecision) {
