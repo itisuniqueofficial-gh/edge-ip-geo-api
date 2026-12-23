@@ -243,20 +243,62 @@ function headerState(rawValue) {
 }
 
 /**
- * Single authoritative client IP detection routine.
- *
+ * Pick the client IP from a request using trusted sources only.
  * Order:
  * 1. CF-Connecting-IP (set by Cloudflare, trusted). When Cloudflare Pseudo IPv4
  *    "Overwrite Headers" is enabled, prefer the real IPv6 in CF-Connecting-IPv6.
  * 2. CF-Connecting-IPv6 / True-Client-IP (Cloudflare-set headers, only on
- *    Cloudflare-verified requests with request.cf present)
+ *    Cloudflare-verified requests)
  * 3. X-Real-IP / X-Forwarded-For (only when trustProxyHeaders is enabled)
  * 4. null (unknown) - we never guess
- *
- * Returns a validated result plus non-identifying diagnostics so production can
- * distinguish missing trusted headers from header validation failures without
- * recording actual IP addresses:
- * { ip, version, source, status, reason, diagnostics }
+ */
+export function getClientIp(request, { trustProxyHeaders = false } = {}) {
+  const cfConnectingIp = normalizeIp(request.headers.get('CF-Connecting-IP'));
+  const cfConnectingIpv6 = normalizeIp(request.headers.get('CF-Connecting-IPv6'));
+  const cfVerified = isCloudflareRequest(request);
+
+  if (cfConnectingIp) {
+    if (isPseudoIpv4(cfConnectingIp) && cfConnectingIpv6) {
+      return { ip: cfConnectingIpv6, source: 'cf-connecting-ipv6' };
+    }
+    return { ip: cfConnectingIp, source: 'cf-connecting-ip' };
+  }
+
+  if (cfConnectingIpv6 && cfVerified) {
+    return { ip: cfConnectingIpv6, source: 'cf-connecting-ipv6' };
+  }
+
+  // Some Cloudflare setups expose True-Client-IP (Enterprise / Managed Transform).
+  // Only accept it on Cloudflare-verified requests to avoid client spoofing.
+  const trueClientIp = normalizeIp(request.headers.get('True-Client-IP'));
+  if (trueClientIp && cfVerified) {
+    return { ip: trueClientIp, source: 'true-client-ip' };
+  }
+
+  if (trustProxyHeaders) {
+    const xRealIp = normalizeIp(request.headers.get('X-Real-IP'));
+    if (xRealIp) {
+      return { ip: xRealIp, source: 'x-real-ip' };
+    }
+
+    const xff = request.headers.get('X-Forwarded-For');
+    if (typeof xff === 'string' && xff.length > 0) {
+      // XFF is a comma-separated list: client, proxy1, proxy2...
+      // When behind a trusted proxy, the left-most is the original client.
+      const first = xff.split(',')[0];
+      const normalizedXff = normalizeIp(first);
+      if (normalizedXff) {
+        return { ip: normalizedXff, source: 'x-forwarded-for' };
+      }
+    }
+  }
+
+  return { ip: null, source: 'none' };
+}
+
+/**
+ * Returns the existing getClientIp() detection result plus safe, non-identifying
+ * diagnostics. The IP selection/validation algorithm remains in getClientIp().
  */
 export function getClientIP(request, { trustProxyHeaders = false } = {}) {
   const headers = request.headers;
@@ -275,108 +317,66 @@ export function getClientIP(request, { trustProxyHeaders = false } = {}) {
     xForwardedFor: trustProxyHeaders ? headerState(rawXff) : 'untrusted'
   };
 
-  const cfConnectingIp = normalizeIp(rawCfConnectingIp);
-  if (candidateHeaders.cfConnectingIp === 'present' && !cfConnectingIp) {
+  if (candidateHeaders.cfConnectingIp === 'present' && !normalizeIp(rawCfConnectingIp)) {
     candidateHeaders.cfConnectingIp = 'invalid';
   }
-  const cfConnectingIpv6 = normalizeIp(rawCfConnectingIpv6);
-  if (candidateHeaders.cfConnectingIpv6 === 'present' && !cfConnectingIpv6) {
+  if (candidateHeaders.cfConnectingIpv6 === 'present' && !normalizeIp(rawCfConnectingIpv6)) {
     candidateHeaders.cfConnectingIpv6 = 'invalid';
   }
-  const trueClientIp = normalizeIp(rawTrueClientIp);
-  if (candidateHeaders.trueClientIp === 'present' && !trueClientIp) {
+  if (candidateHeaders.trueClientIp === 'present' && !normalizeIp(rawTrueClientIp)) {
     candidateHeaders.trueClientIp = 'invalid';
   }
-
-  const diagnostics = {
-    cfMetadataPresent,
-    trustProxyHeaders: Boolean(trustProxyHeaders),
-    headers: candidateHeaders
-  };
-
-  const result = (ip, source, reason = source) => ({
-    ip,
-    version: getPublicIpVersion(ip),
-    source,
-    status: 'ok',
-    reason,
-    diagnostics
-  });
-
-  if (cfConnectingIp) {
-    if (isPseudoIpv4(cfConnectingIp) && cfConnectingIpv6) {
-      return result(cfConnectingIpv6, 'cf-connecting-ipv6', 'pseudo-ipv4-fallback');
-    }
-    return result(cfConnectingIp, 'cf-connecting-ip');
+  if (trustProxyHeaders && candidateHeaders.xRealIp === 'present' && !normalizeIp(rawXRealIp)) {
+    candidateHeaders.xRealIp = 'invalid';
   }
-
-  if (cfConnectingIpv6 && cfMetadataPresent) {
-    return result(cfConnectingIpv6, 'cf-connecting-ipv6');
-  }
-
-  // Some Cloudflare setups expose True-Client-IP (Enterprise / Managed Transform).
-  // Only accept it on Cloudflare-verified requests to avoid client spoofing.
-  if (trueClientIp && cfMetadataPresent) {
-    return result(trueClientIp, 'true-client-ip');
-  }
-
-  if (trustProxyHeaders) {
-    const xRealIp = normalizeIp(rawXRealIp);
-    if (candidateHeaders.xRealIp === 'present' && !xRealIp) {
-      candidateHeaders.xRealIp = 'invalid';
-    }
-    if (xRealIp) {
-      return result(xRealIp, 'x-real-ip');
-    }
-
-    if (candidateHeaders.xForwardedFor === 'present') {
-      // XFF is a comma-separated list: client, proxy1, proxy2...
-      // When behind a trusted proxy, the left-most is the original client.
-      const first = rawXff.split(',')[0];
-      const normalizedXff = normalizeIp(first);
-      if (normalizedXff) {
-        return result(normalizedXff, 'x-forwarded-for');
-      }
+  if (trustProxyHeaders && candidateHeaders.xForwardedFor === 'present') {
+    const first = typeof rawXff === 'string' ? rawXff.split(',')[0] : '';
+    if (!normalizeIp(first)) {
       candidateHeaders.xForwardedFor = 'invalid';
     }
   }
 
-  let reason = 'missing-trusted-ip-headers';
+  const detected = getClientIp(request, { trustProxyHeaders });
+  const ip = detected.ip;
+  const version = getPublicIpVersion(ip);
+
   let status = 'missing';
-  if (candidateHeaders.cfConnectingIp === 'invalid') {
+  let reason = 'missing-trusted-ip-headers';
+  if (ip) {
+    status = 'ok';
+    reason =
+      detected.source === 'cf-connecting-ipv6' && isPseudoIpv4(normalizeIp(rawCfConnectingIp) || '')
+        ? 'pseudo-ipv4-fallback'
+        : detected.source;
+  } else if (candidateHeaders.cfConnectingIp === 'invalid') {
+    status = 'invalid';
     reason = 'invalid-cf-connecting-ip';
-    status = 'invalid';
   } else if (cfMetadataPresent && candidateHeaders.cfConnectingIpv6 === 'invalid') {
+    status = 'invalid';
     reason = 'invalid-cf-connecting-ipv6';
-    status = 'invalid';
   } else if (cfMetadataPresent && candidateHeaders.trueClientIp === 'invalid') {
+    status = 'invalid';
     reason = 'invalid-true-client-ip';
-    status = 'invalid';
   } else if (trustProxyHeaders && candidateHeaders.xRealIp === 'invalid') {
+    status = 'invalid';
     reason = 'invalid-x-real-ip';
-    status = 'invalid';
   } else if (trustProxyHeaders && candidateHeaders.xForwardedFor === 'invalid') {
-    reason = 'invalid-x-forwarded-for';
     status = 'invalid';
+    reason = 'invalid-x-forwarded-for';
   }
 
   return {
-    ip: null,
-    version: null,
-    source: 'none',
+    ip,
+    version,
+    source: detected.source,
     status,
     reason,
-    diagnostics
+    diagnostics: {
+      cfMetadataPresent,
+      trustProxyHeaders: Boolean(trustProxyHeaders),
+      headers: candidateHeaders
+    }
   };
-}
-
-/**
- * Backward-compatible projection of getClientIP for callers that only need
- * the normalized IP and its source. Detection lives solely in getClientIP.
- */
-export function getClientIp(request, options = {}) {
-  const { ip, source } = getClientIP(request, options);
-  return { ip, source };
 }
 
 /**
