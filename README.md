@@ -1,0 +1,277 @@
+# Edge IP Geo API
+
+A production-grade, lightweight IP & Geolocation API built for [Cloudflare Workers](https://workers.cloudflare.com/).
+
+Edge IP Geo API returns the caller's IP address and Cloudflare-derived geolocation/network metadata with fast, predictable, and secure responses. It supports IPv4 and IPv6, JSON and plain-text output, and includes a built-in documentation page.
+
+## Features
+
+- **Fast & lightweight** — no database, no external API calls, minimal runtime overhead.
+- **IPv4 + IPv6** — supports IPv4, compressed/expanded IPv6, and IPv4-mapped IPv6.
+- **Reliable IP detection** — uses Cloudflare's trusted `CF-Connecting-IP` by default; proxy forwarding headers are only trusted when explicitly enabled.
+- **Consistent responses** — stable JSON schemas, correct status codes, and predictable error payloads.
+- **Flexible formats** — JSON (default), pretty JSON (`?pretty=1`), or plain text (`?format=plain` / `Accept: text/plain`).
+- **Secure by default** — strict CORS controls, security headers, CSP, safe header exposure, and no secret leakage.
+- **Built-in docs** — responsive documentation page served at `/` and `/docs`.
+- **Tested** — automated Vitest tests covering endpoints, formats, IP handling, CORS, security, and error cases.
+- **CI-ready** — GitHub Actions for linting, formatting, tests, Wrangler dry-run checks, and dependency audits.
+
+## Endpoints
+
+### Basic information
+
+| Endpoint      | Description                               |
+| ------------- | ----------------------------------------- |
+| `/ip`         | Client IP address and detected IP version |
+| `/ip/version` | Detected IP version (`4` or `6`)          |
+| `/country`    | Country code (ISO 3166-1 alpha-2)         |
+| `/continent`  | Continent code                            |
+| `/region`     | Region/state name                         |
+| `/city`       | City                                      |
+| `/postalCode` | Postal code                               |
+| `/latitude`   | Approximate latitude                      |
+| `/longitude`  | Approximate longitude                     |
+| `/timezone`   | IANA timezone                             |
+| `/isp`        | AS organization / ISP name                |
+| `/asn`        | Autonomous System Number                  |
+| `/colo`       | Cloudflare colo code serving the request  |
+| `/ua`         | Client User-Agent                         |
+
+### Network information
+
+| Endpoint   | Description                                                      |
+| ---------- | ---------------------------------------------------------------- |
+| `/network` | Network info (IP, ASN, ISP, colo, protocol, TLS)                 |
+| `/http`    | HTTP/TLS connection info                                         |
+| `/tls`     | TLS version and cipher                                           |
+| `/headers` | Safe subset of request headers (sensitive headers never exposed) |
+
+### Combined information
+
+| Endpoint    | Description                                               |
+| ----------- | --------------------------------------------------------- |
+| `/meta`     | Compact combined metadata                                 |
+| `/location` | Location-focused fields                                   |
+| `/full`     | Full combined response (location, network, http, headers) |
+
+### Utility endpoints
+
+| Endpoint       | Description            |
+| -------------- | ---------------------- |
+| `/`            | Documentation homepage |
+| `/docs`        | Documentation homepage |
+| `/health`      | Health check           |
+| `/status`      | Service status         |
+| `/version`     | API version            |
+| `/robots.txt`  | Robots file            |
+| `/favicon.ico` | Favicon                |
+
+## Response formats
+
+### JSON (default)
+
+```bash
+curl -s "https://<your-worker>.workers.dev/country"
+# {"country":"US"}
+```
+
+### Plain text
+
+```bash
+curl -s "https://<your-worker>.workers.dev/country?format=plain"
+# US
+```
+
+### Pretty JSON
+
+```bash
+curl -s "https://<your-worker>.workers.dev/full?pretty=1"
+```
+
+### Accept header
+
+```bash
+curl -s -H "Accept: text/plain" "https://<your-worker>.workers.dev/country"
+# US
+```
+
+The `format` query parameter takes precedence over the `Accept` header.
+
+## Query parameters
+
+| Parameter | Values                                   | Description              |
+| --------- | ---------------------------------------- | ------------------------ |
+| `format`  | `json` (default), `plain` (`text`/`txt`) | Response format          |
+| `pretty`  | `1`, `true`, `yes`                       | Pretty-print JSON output |
+
+## Error responses
+
+Errors return a consistent JSON structure:
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": 404,
+    "type": "Not Found",
+    "message": "The requested endpoint does not exist.",
+    "path": "/unknown"
+  }
+}
+```
+
+Common status codes:
+
+- `400` — invalid request (e.g., unsupported `format` value)
+- `403` — origin not allowed by CORS allowlist
+- `404` — endpoint not found
+- `405` — method not allowed
+- `500` — internal server error
+
+## CORS
+
+CORS is enabled for public API use.
+
+- Default: `CORS_ALLOWED_ORIGINS="*"` (all origins allowed)
+- Restrict origins with a comma-separated allowlist:
+  ```toml
+  [vars]
+  CORS_ALLOWED_ORIGINS = "https://example.com,https://app.example.com"
+  ```
+- Allowed methods: `GET, HEAD, OPTIONS`
+- Preflight (`OPTIONS`) requests are handled automatically
+- Disallowed origins receive a `403` JSON error
+
+## IP detection & trust model
+
+The API uses trusted Cloudflare metadata as the primary source of client IP information.
+
+- **Primary source:** `CF-Connecting-IP` (set by Cloudflare)
+- **Optional trusted-proxy fallback:** `X-Real-IP` / `X-Forwarded-For` (left-most value) **only when** `TRUST_PROXY_HEADERS="true"`
+- **Default:** forwarding headers are ignored to prevent spoofing
+- Invalid IP values are rejected
+- IPv4-mapped IPv6 addresses are normalized to their IPv4 form in responses
+
+> Only enable `TRUST_PROXY_HEADERS` when the Worker is behind a trusted proxy you control.
+
+## Configuration
+
+Configure via Wrangler `[vars]` (or environment bindings):
+
+| Variable               | Default            | Description                                                       |
+| ---------------------- | ------------------ | ----------------------------------------------------------------- |
+| `CORS_ALLOWED_ORIGINS` | `*`                | Comma-separated allowed origins, or `*` for all                   |
+| `TRUST_PROXY_HEADERS`  | `false`            | Trust `X-Forwarded-For`/`X-Real-IP` (only behind trusted proxies) |
+| `DOCS_BASE_URL`        | _(request origin)_ | Base URL used in documentation examples                           |
+
+See [`wrangler.toml`](./wrangler.toml).
+
+## Project structure
+
+```text
+.
+├── .github/workflows/      # CI workflows
+├── src/
+│   ├── index.js            # Worker entry point / request handling
+│   └── lib/
+│       ├── cloudflare.js   # Cloudflare metadata extraction
+│       ├── config.js       # Runtime config parsing
+│       ├── cors.js         # CORS policy
+│       ├── docs.js         # Documentation HTML renderer
+│       ├── endpoints.js    # Endpoint definitions (single source of truth)
+│       ├── format.js       # JSON/plain-text formatting & errors
+│       ├── headers.js      # Security/response headers
+│       ├── ip.js           # IP parsing/validation/normalization
+│       └── router.js       # Request routing
+├── test/                   # Vitest tests
+├── AGENTS.md               # Development guidelines for agents
+├── eslint.config.js
+├── package.json
+├── vitest.config.js
+└── wrangler.toml
+```
+
+## Local development
+
+### Prerequisites
+
+- Node.js 20+
+- npm
+
+### Install
+
+```bash
+npm install
+```
+
+### Run locally
+
+```bash
+npm run dev
+```
+
+Wrangler will start a local dev server (with Cloudflare-like request metadata where available).
+
+### Run tests
+
+```bash
+npm test
+```
+
+### Lint & format
+
+```bash
+npm run lint
+npm run format
+```
+
+### Full check (lint + format + tests)
+
+```bash
+npm run check
+```
+
+### Wrangler dry-run (build/compatibility check)
+
+```bash
+npm run wrangler:check
+```
+
+## Deployment (Cloudflare Workers)
+
+1. Authenticate Wrangler:
+   ```bash
+   npx wrangler login
+   ```
+2. Review `wrangler.toml` (name, vars, routes as needed).
+3. Deploy:
+   ```bash
+   npm run deploy
+   ```
+
+### Optional: GitHub Actions deploy
+
+A deploy workflow can be added if you want automated deployments. To enable it safely:
+
+- Add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as GitHub repository secrets.
+- Use a workflow that runs `wrangler deploy` only on trusted refs.
+
+> This repository does **not** include secrets and does not attempt production deployment without credentials.
+
+## Security notes
+
+- Security headers are applied to all responses (CSP, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS, etc.).
+- `/headers` exposes only a safe allowlist of non-sensitive request headers.
+- No cookies, authorization headers, API keys, or forwarding headers are exposed.
+- HTML output is escaped.
+- API responses are `no-store` (personalized data); docs/static assets are cacheable.
+
+## Limitations
+
+- Geolocation and network fields depend on Cloudflare request metadata. When unavailable (e.g., some local contexts), fields return `null` rather than fabricated values.
+- Geolocation is approximate (IP-based).
+- No IP lookup for arbitrary IPs is provided (this API reports about the calling request). This is intentional for trust and simplicity.
+
+## License
+
+[MIT](./LICENSE)

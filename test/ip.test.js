@@ -1,0 +1,136 @@
+import { describe, it, expect } from 'vitest';
+import {
+  normalizeIp,
+  isValidIp,
+  getIpVersion,
+  getPublicIpVersion,
+  getClientIp
+} from '../src/lib/ip.js';
+
+describe('IP utilities', () => {
+  describe('normalizeIp / validation', () => {
+    it('accepts valid IPv4', () => {
+      expect(normalizeIp('203.0.113.10')).toBe('203.0.113.10');
+      expect(isValidIp('0.0.0.0')).toBe(true);
+      expect(isValidIp('255.255.255.255')).toBe(true);
+    });
+
+    it('rejects IPv4 segments with ambiguous leading zeros', () => {
+      // Leading-zero dotted quads are ambiguous (often parsed as octal). Reject for safety.
+      expect(normalizeIp('01.002.003.004')).toBeNull();
+    });
+
+    it('rejects invalid IPv4', () => {
+      expect(normalizeIp('256.1.2.3')).toBeNull();
+      expect(normalizeIp('1.2.3')).toBeNull();
+      expect(normalizeIp('1.2.3.4.5')).toBeNull();
+      expect(normalizeIp('abc.def.ghi.jkl')).toBeNull();
+      expect(normalizeIp('')).toBeNull();
+      expect(normalizeIp(null)).toBeNull();
+    });
+
+    it('accepts and canonicalizes IPv6', () => {
+      expect(normalizeIp('2001:0db8:0000:0000:0000:ff00:0042:8329')).toBe('2001:db8::ff00:42:8329');
+      expect(normalizeIp('2001:db8::ff00:42:8329')).toBe('2001:db8::ff00:42:8329');
+      expect(normalizeIp('::1')).toBe('::1');
+      expect(normalizeIp('::')).toBe('::');
+      expect(normalizeIp('0:0:0:0:0:0:0:1')).toBe('::1');
+      expect(normalizeIp('2001:db8::1')).toBe('2001:db8::1');
+    });
+
+    it('accepts expanded IPv6', () => {
+      expect(normalizeIp('2001:0db8:0a0b:12f0:0000:0000:0000:0001')).toBe('2001:db8:a0b:12f0::1');
+    });
+
+    it('handles IPv4-mapped IPv6 by extracting IPv4 by default', () => {
+      expect(normalizeIp('::ffff:127.0.0.1')).toBe('127.0.0.1');
+      expect(normalizeIp('::ffff:203.0.113.10')).toBe('203.0.113.10');
+      expect(normalizeIp('0:0:0:0:0:ffff:203.0.113.10')).toBe('203.0.113.10');
+    });
+
+    it('can keep IPv4-mapped IPv6 as IPv6 when extractMapped is false', () => {
+      expect(normalizeIp('::ffff:127.0.0.1', { extractMapped: false })).toBe('::ffff:7f00:1');
+    });
+
+    it('strips brackets and zone id', () => {
+      expect(normalizeIp('[::1]')).toBe('::1');
+      expect(normalizeIp('fe80::1%eth0')).toBe('fe80::1');
+    });
+
+    it('rejects invalid IPv6', () => {
+      expect(normalizeIp('gggg::1')).toBeNull();
+      expect(normalizeIp('2001:db8::1::2')).toBeNull();
+      expect(normalizeIp('2001:db8:1:2:3:4:5:6:7')).toBeNull();
+      expect(normalizeIp(':')).toBeNull();
+      expect(normalizeIp(':::')).toBeNull();
+    });
+  });
+
+  describe('version detection', () => {
+    it('detects IPv4', () => {
+      expect(getPublicIpVersion('203.0.113.10')).toBe(4);
+      expect(getIpVersion('203.0.113.10')).toBe(4);
+    });
+
+    it('detects IPv6', () => {
+      expect(getPublicIpVersion('2001:db8::1')).toBe(6);
+      expect(getIpVersion('2001:db8::1')).toBe(6);
+    });
+
+    it('treats IPv4-mapped IPv6 as IPv4 for public version', () => {
+      expect(getPublicIpVersion('::ffff:203.0.113.10')).toBe(4);
+      expect(getIpVersion('::ffff:203.0.113.10')).toBe(6);
+    });
+
+    it('returns null for invalid', () => {
+      expect(getPublicIpVersion('nope')).toBeNull();
+      expect(getIpVersion('nope')).toBeNull();
+    });
+  });
+
+  describe('getClientIp', () => {
+    function req(headers = {}) {
+      return new Request('https://example.test', { headers });
+    }
+
+    it('prefers CF-Connecting-IP', () => {
+      const result = getClientIp(
+        req({ 'CF-Connecting-IP': '198.51.100.5', 'X-Forwarded-For': '203.0.113.1' }),
+        { trustProxyHeaders: true }
+      );
+      expect(result).toEqual({ ip: '198.51.100.5', source: 'cf-connecting-ip' });
+    });
+
+    it('ignores forwarding headers when not trusted', () => {
+      const result = getClientIp(
+        req({ 'X-Forwarded-For': '203.0.113.1', 'X-Real-IP': '203.0.113.2' }),
+        { trustProxyHeaders: false }
+      );
+      expect(result).toEqual({ ip: null, source: 'none' });
+    });
+
+    it('uses X-Real-IP when trusted and CF-Connecting-IP missing', () => {
+      const result = getClientIp(req({ 'X-Real-IP': '203.0.113.2' }), { trustProxyHeaders: true });
+      expect(result).toEqual({ ip: '203.0.113.2', source: 'x-real-ip' });
+    });
+
+    it('uses left-most X-Forwarded-For when trusted', () => {
+      const result = getClientIp(req({ 'X-Forwarded-For': '203.0.113.9, 10.0.0.1, 10.0.0.2' }), {
+        trustProxyHeaders: true
+      });
+      expect(result).toEqual({ ip: '203.0.113.9', source: 'x-forwarded-for' });
+    });
+
+    it('rejects spoofed/invalid forwarding values', () => {
+      const result = getClientIp(req({ 'X-Forwarded-For': 'not-an-ip' }), {
+        trustProxyHeaders: true
+      });
+      expect(result).toEqual({ ip: null, source: 'none' });
+    });
+
+    it('normalizes IPv6 in CF-Connecting-IP', () => {
+      const result = getClientIp(req({ 'CF-Connecting-IP': '2001:DB8::1' }), {});
+      expect(result).toEqual({ ip: '2001:db8::1', source: 'cf-connecting-ip' });
+    });
+  });
+});
