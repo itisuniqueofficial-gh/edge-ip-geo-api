@@ -89,8 +89,12 @@ describe('IP utilities', () => {
   });
 
   describe('getClientIp', () => {
-    function req(headers = {}) {
-      return new Request('https://example.test', { headers });
+    function req(headers = {}, options = {}) {
+      const init = { headers };
+      if (Object.prototype.hasOwnProperty.call(options, 'cf')) {
+        init.cf = options.cf;
+      }
+      return new Request('https://example.test', init);
     }
 
     it('prefers CF-Connecting-IP', () => {
@@ -131,6 +135,48 @@ describe('IP utilities', () => {
     it('normalizes IPv6 in CF-Connecting-IP', () => {
       const result = getClientIp(req({ 'CF-Connecting-IP': '2001:DB8::1' }), {});
       expect(result).toEqual({ ip: '2001:db8::1', source: 'cf-connecting-ip' });
+    });
+
+    it('prefers real IPv6 from CF-Connecting-IPv6 over a Pseudo IPv4 value', () => {
+      const result = getClientIp(
+        req({
+          'CF-Connecting-IP': '240.0.0.1',
+          'CF-Connecting-IPv6': '2401:4900:c0f5:761f:e9d7:8b47:1124:2285'
+        }),
+        {}
+      );
+      expect(result).toEqual({
+        ip: '2401:4900:c0f5:761f:e9d7:8b47:1124:2285',
+        source: 'cf-connecting-ipv6'
+      });
+    });
+
+    it('uses CF-Connecting-IPv6 when CF-Connecting-IP is absent on a Cloudflare request', () => {
+      const result = getClientIp(
+        req({ 'CF-Connecting-IPv6': '2401:db8::1' }, { cf: { colo: 'CDG' } }),
+        {}
+      );
+      expect(result).toEqual({ ip: '2401:db8::1', source: 'cf-connecting-ipv6' });
+    });
+
+    it('uses True-Client-IP on Cloudflare-verified requests', () => {
+      const result = getClientIp(
+        req({ 'True-Client-IP': '203.0.113.7' }, { cf: { colo: 'CDG' } }),
+        {}
+      );
+      expect(result).toEqual({ ip: '203.0.113.7', source: 'true-client-ip' });
+    });
+
+    it('ignores spoofed True-Client-IP and CF-Connecting-IPv6 without Cloudflare context', () => {
+      const result = getClientIp(
+        req({
+          'True-Client-IP': '203.0.113.7',
+          'CF-Connecting-IPv6': '2401:db8::1',
+          'CF-Ray': 'abc'
+        }),
+        {}
+      );
+      expect(result).toEqual({ ip: null, source: 'none' });
     });
   });
 });

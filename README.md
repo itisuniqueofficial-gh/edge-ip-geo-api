@@ -149,12 +149,16 @@ CORS is enabled for public API use.
 The API uses trusted Cloudflare metadata as the primary source of client IP information.
 
 - **Primary source:** `CF-Connecting-IP` (set by Cloudflare)
+- **IPv6 fallback:** `CF-Connecting-IPv6` (used when Cloudflare Pseudo IPv4 "Overwrite Headers" replaces `CF-Connecting-IP` with a Class E address, or when `CF-Connecting-IP` is absent on a Cloudflare-verified request)
+- **Enterprise/Managed Transform fallback:** `True-Client-IP` (only on Cloudflare-verified requests with `request.cf`)
 - **Optional trusted-proxy fallback:** `X-Real-IP` / `X-Forwarded-For` (left-most value) **only when** `TRUST_PROXY_HEADERS="true"`
 - **Default:** forwarding headers are ignored to prevent spoofing
 - Invalid IP values are rejected
 - IPv4-mapped IPv6 addresses are normalized to their IPv4 form in responses
 
 > Only enable `TRUST_PROXY_HEADERS` when the Worker is behind a trusted proxy you control.
+>
+> **If `/ip` returns `null` on Cloudflare:** open the Cloudflare dashboard → **Rules → Transform Rules → Managed Transforms**, and make sure **"Remove visitor IP headers"** is **off** (also check any custom Transform Rules that delete `CF-Connecting-IP`, `CF-Connecting-IPv6`, or `True-Client-IP`). That transform intentionally strips visitor IP headers while still leaving `request.cf` location data available, so the Worker has no trusted IP to return.
 
 ## Configuration
 

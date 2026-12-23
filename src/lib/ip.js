@@ -223,18 +223,52 @@ function formatIpv6(hextets) {
   return `${left}::${right}`;
 }
 
+function isCloudflareRequest(request) {
+  // request.cf is populated by the Cloudflare Workers runtime on inbound HTTP
+  // requests. Unlike CF-Ray, it cannot be forged with a client-supplied header.
+  return Boolean(request.cf && typeof request.cf === 'object');
+}
+
+function isPseudoIpv4(ip) {
+  // Cloudflare Pseudo IPv4 ("Overwrite Headers") uses Class E 240.0.0.0/4.
+  if (!IPV4_RE.test(ip)) {
+    return false;
+  }
+  const firstOctet = Number(ip.split('.')[0]);
+  return firstOctet >= 240 && firstOctet <= 255;
+}
+
 /**
  * Pick the client IP from a request using trusted sources only.
  * Order:
- * 1. CF-Connecting-IP (set by Cloudflare, trusted)
- * 2. X-Real-IP / X-Forwarded-For (only when trustProxyHeaders is enabled)
- * 3. null (unknown) - we never guess
+ * 1. CF-Connecting-IP (set by Cloudflare, trusted). When Cloudflare Pseudo IPv4
+ *    "Overwrite Headers" is enabled, prefer the real IPv6 in CF-Connecting-IPv6.
+ * 2. CF-Connecting-IPv6 / True-Client-IP (Cloudflare-set headers, only on
+ *    Cloudflare-verified requests)
+ * 3. X-Real-IP / X-Forwarded-For (only when trustProxyHeaders is enabled)
+ * 4. null (unknown) - we never guess
  */
 export function getClientIp(request, { trustProxyHeaders = false } = {}) {
-  const cfIp = request.headers.get('CF-Connecting-IP');
-  const normalizedCf = normalizeIp(cfIp);
-  if (normalizedCf) {
-    return { ip: normalizedCf, source: 'cf-connecting-ip' };
+  const cfConnectingIp = normalizeIp(request.headers.get('CF-Connecting-IP'));
+  const cfConnectingIpv6 = normalizeIp(request.headers.get('CF-Connecting-IPv6'));
+  const cfVerified = isCloudflareRequest(request);
+
+  if (cfConnectingIp) {
+    if (isPseudoIpv4(cfConnectingIp) && cfConnectingIpv6) {
+      return { ip: cfConnectingIpv6, source: 'cf-connecting-ipv6' };
+    }
+    return { ip: cfConnectingIp, source: 'cf-connecting-ip' };
+  }
+
+  if (cfConnectingIpv6 && cfVerified) {
+    return { ip: cfConnectingIpv6, source: 'cf-connecting-ipv6' };
+  }
+
+  // Some Cloudflare setups expose True-Client-IP (Enterprise / Managed Transform).
+  // Only accept it on Cloudflare-verified requests to avoid client spoofing.
+  const trueClientIp = normalizeIp(request.headers.get('True-Client-IP'));
+  if (trueClientIp && cfVerified) {
+    return { ip: trueClientIp, source: 'true-client-ip' };
   }
 
   if (trustProxyHeaders) {
