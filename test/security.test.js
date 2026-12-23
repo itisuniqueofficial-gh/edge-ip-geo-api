@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import worker from '../src/index.js';
+import { renderDocsPage } from '../src/lib/docs.js';
 import { makeRequest, fetchJson, fetchText } from './helpers.js';
 
 const app = worker;
@@ -227,12 +228,10 @@ describe('Utility endpoints', () => {
     expect(body).toContain('<svg');
   });
 
-  it('docs escape HTML-sensitive base URL', async () => {
-    const { text } = await fetchText(app, '/', {
-      env: { DOCS_BASE_URL: 'https://example.test/<script>alert(1)</script>' }
-    });
-    expect(text).not.toContain('<script>alert(1)</script>');
-    expect(text).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+  it('docs escape HTML-sensitive base URL', () => {
+    const html = renderDocsPage({ baseUrl: 'https://example.test/<script>alert(1)</script>' });
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
   });
 });
 

@@ -87,7 +87,8 @@ Environment/vars (see `wrangler.toml`):
 
 - `CORS_ALLOWED_ORIGINS` — `*` or comma-separated exact origins.
 - `TRUST_PROXY_HEADERS` — `true` only behind a trusted proxy you control.
-- `DOCS_BASE_URL` — optional explicit base URL for docs examples.
+- `CANONICAL_BASE_URL` — canonical domain (`https://ip.itisuniqueofficial.com` by default) for SEO links and `301` redirects.
+- `DOCS_BASE_URL` — optional explicit base URL for docs examples (defaults to canonical base URL).
 
 ## Security checklist
 

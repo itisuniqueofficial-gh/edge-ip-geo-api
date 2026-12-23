@@ -11,6 +11,7 @@ const UTILITY_PATHS = new Set([
   '/status',
   '/version',
   '/robots.txt',
+  '/sitemap.xml',
   '/favicon.ico'
 ]);
 

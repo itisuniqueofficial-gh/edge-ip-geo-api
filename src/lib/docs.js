@@ -59,19 +59,28 @@ ${renderEndpointRows(endpoints, baseUrl)}
   return html;
 }
 
-export function renderDocsPage({ baseUrl }) {
+export function renderDocsPage({ baseUrl, canonicalBaseUrl = baseUrl }) {
   const safeBase = escapeHtml(baseUrl);
   const endpointSections = renderEndpointSections(baseUrl);
   const year = new Date().getUTCFullYear();
+  const canonical = `${escapeHtml(canonicalBaseUrl)}/`;
 
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Production-grade IP & Geolocation API running on Cloudflare Workers. Fast, secure, IPv4/IPv6 ready.">
-  <meta name="robots" content="noindex,nofollow">
-  <title>Edge IP Geo API — Documentation</title>
+  <meta name="description" content="Free, fast IP &amp; geolocation API. Get your public IP, country, city, ASN, timezone, and network details via simple JSON or plain-text endpoints. IPv4/IPv6 ready.">
+  <meta name="robots" content="index,follow,max-snippet:-1,max-image-preview:large,max-video-preview:-1">
+  <meta name="theme-color" content="#1f5eff">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Edge IP Geo API — Fast IP &amp; Geolocation API">
+  <meta property="og:description" content="Free, fast IP &amp; geolocation API. Get your public IP, country, city, ASN, timezone, and network details via simple JSON or plain-text endpoints.">
+  <meta property="og:url" content="${canonical}">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Edge IP Geo API — Fast IP &amp; Geolocation API">
+  <meta name="twitter:description" content="Free, fast IP &amp; geolocation API with JSON/plain-text endpoints. IPv4/IPv6 ready.">
+  <link rel="canonical" href="${canonical}">
   <link rel="icon" href="/favicon.ico">
   <style>
     :root {
@@ -343,6 +352,23 @@ export function renderDocsPage({ baseUrl }) {
       .card { padding: 18px; }
       pre { padding: 13px; font-size: 0.82rem; }
       th, td { padding: 9px 10px; }
+    }
+    @media (max-width: 640px) {
+      .nav-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 12px;
+      }
+      .nav-list a {
+        border-bottom: none;
+        padding: 4px 0;
+        font-size: 0.9rem;
+      }
+      .sidebar h2 { margin-bottom: 6px; }
+      .card h2 { font-size: 1.2rem; }
+      .card h3 { font-size: 0.98rem; }
+      .badge { font-size: 0.74rem; }
+      .example-label { font-size: 0.74rem; }
     }
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }

@@ -22,6 +22,12 @@ export default {
   async fetch(request, env) {
     const config = getConfig(env);
     const url = new URL(request.url);
+
+    const redirect = maybeRedirectToCanonical(url, config);
+    if (redirect) {
+      return redirect;
+    }
+
     const corsDecision = resolveCors(request, config);
 
     // CORS preflight
@@ -144,6 +150,8 @@ function handleUtility(path, request, url, config, corsDecision) {
       return handleVersion(request, url, corsDecision);
     case '/robots.txt':
       return handleRobots(request, corsDecision);
+    case '/sitemap.xml':
+      return handleSitemap(request, config, corsDecision);
     case '/favicon.ico':
       return handleFavicon(request, corsDecision);
     default:
@@ -172,7 +180,10 @@ function handleDocs(request, url, config, corsDecision) {
     );
   }
   const baseUrl = resolveBaseUrl(url, config);
-  const html = renderDocsPage({ baseUrl });
+  const html = renderDocsPage({
+    baseUrl,
+    canonicalBaseUrl: config.canonicalBaseUrl || baseUrl
+  });
   const headers = new Headers();
   withCommonHeaders(headers, {
     contentType: 'text/html; charset=utf-8',
@@ -228,10 +239,50 @@ function handleRobots(request, corsDecision) {
     headers.set('Allow', 'GET, HEAD, OPTIONS');
     return new Response('Method Not Allowed', { status: 405, headers });
   }
-  const body = 'User-agent: *\nDisallow:\n';
+  const body = [
+    'User-agent: *',
+    'Allow: /',
+    'Disallow: /full',
+    'Disallow: /meta',
+    'Disallow: /location',
+    'Disallow: /network',
+    'Disallow: /http',
+    'Disallow: /tls',
+    'Disallow: /headers',
+    'Sitemap: https://ip.itisuniqueofficial.com/sitemap.xml',
+    ''
+  ].join('\n');
   const headers = new Headers();
   withCommonHeaders(headers, {
     contentType: 'text/plain; charset=utf-8',
+    corsDecision,
+    cacheControl: 'public, max-age=3600, s-maxage=86400'
+  });
+  return maybeHead(request, new Response(body, { status: 200, headers }));
+}
+
+function handleSitemap(request, config, corsDecision) {
+  if (request.method.toUpperCase() !== 'GET' && request.method.toUpperCase() !== 'HEAD') {
+    const headers = new Headers();
+    withCommonHeaders(headers, { contentType: 'application/xml; charset=utf-8', corsDecision });
+    headers.set('Allow', 'GET, HEAD, OPTIONS');
+    return new Response('Method Not Allowed', { status: 405, headers });
+  }
+  const base = config.docsBaseUrl
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+  const body = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>${base}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>
+  <url><loc>${base}/docs</loc><changefreq>weekly</changefreq><priority>0.9</priority></url>
+</urlset>
+`;
+  const headers = new Headers();
+  withCommonHeaders(headers, {
+    contentType: 'application/xml; charset=utf-8',
     corsDecision,
     cacheControl: 'public, max-age=3600, s-maxage=86400'
   });
@@ -388,6 +439,59 @@ function resolveBaseUrl(url, config) {
     return config.docsBaseUrl.replace(/\/$/, '');
   }
   return `${url.protocol}//${url.host}`;
+}
+
+function maybeRedirectToCanonical(url, config) {
+  const canonical = config.canonicalBaseUrl;
+  if (!canonical) {
+    return null;
+  }
+
+  let canonicalUrl;
+  try {
+    canonicalUrl = new URL(canonical);
+  } catch {
+    return null;
+  }
+
+  // Already on canonical host and protocol.
+  if (url.host === canonicalUrl.host && url.protocol === canonicalUrl.protocol) {
+    return null;
+  }
+
+  const host = url.hostname.toLowerCase();
+  const isLocal =
+    host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '0.0.0.0';
+  if (isLocal) {
+    return null;
+  }
+
+  const isDeployDomain = host.endsWith('.pages.dev') || host.endsWith('.workers.dev');
+  const isWwwCanonical = host === `www.${canonicalUrl.hostname}`;
+  const parts = canonicalUrl.hostname.toLowerCase().split('.');
+  const parentDomain = parts.length >= 3 ? parts.slice(1).join('.') : null;
+  const isParentDomain =
+    parentDomain !== null && (host === parentDomain || host === `www.${parentDomain}`);
+  const isHttpCanonical = url.host === canonicalUrl.host && url.protocol === 'http:';
+
+  if (!isDeployDomain && !isWwwCanonical && !isParentDomain && !isHttpCanonical) {
+    return null;
+  }
+
+  const target = new URL(url.toString());
+  target.protocol = canonicalUrl.protocol;
+  target.host = canonicalUrl.host;
+  target.port = canonicalUrl.port;
+
+  return new Response(null, {
+    status: 301,
+    headers: {
+      Location: target.toString(),
+      'Cache-Control': 'public, max-age=3600',
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff'
+    }
+  });
 }
 
 // Exported for tests

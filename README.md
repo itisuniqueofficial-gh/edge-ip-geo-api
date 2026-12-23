@@ -12,8 +12,9 @@ Edge IP Geo API returns the caller's IP address and Cloudflare-derived geolocati
 - **Consistent responses** — stable JSON schemas, correct status codes, and predictable error payloads.
 - **Flexible formats** — JSON (default), pretty JSON (`?pretty=1`), or plain text (`?format=plain` / `Accept: text/plain`).
 - **Secure by default** — strict CORS controls, security headers, CSP, safe header exposure, and no secret leakage.
-- **Built-in docs** — responsive documentation page served at `/` and `/docs`.
-- **Tested** — automated Vitest tests covering endpoints, formats, IP handling, CORS, security, and error cases.
+- **Built-in docs** — responsive, SEO-friendly documentation page served at `/` and `/docs`.
+- **Canonical domain** — defaults to `https://ip.itisuniqueofficial.com`, with automatic `301` redirects from `*.pages.dev`, `*.workers.dev`, `www`, parent domain, and HTTP to the canonical URL.
+- **Tested** — automated Vitest tests covering endpoints, formats, IP handling, CORS, security, SEO, redirects, and error cases.
 - **CI-ready** — GitHub Actions for linting, formatting, tests, Wrangler dry-run checks, and dependency audits.
 
 ## Endpoints
@@ -56,15 +57,16 @@ Edge IP Geo API returns the caller's IP address and Cloudflare-derived geolocati
 
 ### Utility endpoints
 
-| Endpoint       | Description            |
-| -------------- | ---------------------- |
-| `/`            | Documentation homepage |
-| `/docs`        | Documentation homepage |
-| `/health`      | Health check           |
-| `/status`      | Service status         |
-| `/version`     | API version            |
-| `/robots.txt`  | Robots file            |
-| `/favicon.ico` | Favicon                |
+| Endpoint       | Description                                              |
+| -------------- | -------------------------------------------------------- |
+| `/`            | Documentation homepage                                   |
+| `/docs`        | Documentation homepage                                   |
+| `/health`      | Health check                                             |
+| `/status`      | Service status                                           |
+| `/version`     | API version                                              |
+| `/robots.txt`  | Robots file (allows docs, blocks personalized endpoints) |
+| `/sitemap.xml` | XML sitemap for documentation                            |
+| `/favicon.ico` | Favicon                                                  |
 
 ## Response formats
 
@@ -158,13 +160,20 @@ The API uses trusted Cloudflare metadata as the primary source of client IP info
 
 Configure via Wrangler `[vars]` (or environment bindings):
 
-| Variable               | Default            | Description                                                       |
-| ---------------------- | ------------------ | ----------------------------------------------------------------- |
-| `CORS_ALLOWED_ORIGINS` | `*`                | Comma-separated allowed origins, or `*` for all                   |
-| `TRUST_PROXY_HEADERS`  | `false`            | Trust `X-Forwarded-For`/`X-Real-IP` (only behind trusted proxies) |
-| `DOCS_BASE_URL`        | _(request origin)_ | Base URL used in documentation examples                           |
+| Variable               | Default                             | Description                                                       |
+| ---------------------- | ----------------------------------- | ----------------------------------------------------------------- |
+| `CORS_ALLOWED_ORIGINS` | `*`                                 | Comma-separated allowed origins, or `*` for all                   |
+| `TRUST_PROXY_HEADERS`  | `false`                             | Trust `X-Forwarded-For`/`X-Real-IP` (only behind trusted proxies) |
+| `CANONICAL_BASE_URL`   | `https://ip.itisuniqueofficial.com` | Canonical domain for SEO links and `301` redirects                |
+| `DOCS_BASE_URL`        | _(canonical base URL)_              | Base URL used in documentation examples                           |
 
 See [`wrangler.toml`](./wrangler.toml).
+
+### Canonical domain & redirects
+
+The Worker defaults to `https://ip.itisuniqueofficial.com` as its canonical base URL. Requests to deploy aliases (`*.pages.dev`, `*.workers.dev`), `www` aliases, the parent domain (`itisuniqueofficial.com`, `www.itisuniqueofficial.com`), or plain `http://` on the canonical host receive a `301` permanent redirect to the same path and query on the canonical HTTPS URL.
+
+Documentation includes `<link rel="canonical">`, Open Graph/Twitter metadata, a responsive viewport, `/robots.txt`, and `/sitemap.xml`. Personalized API responses are marked `noindex, nofollow`.
 
 ## Project structure
 

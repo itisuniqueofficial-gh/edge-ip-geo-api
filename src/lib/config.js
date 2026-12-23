@@ -5,16 +5,22 @@
 
 const DEFAULT_CORS_ALLOWED_ORIGINS = '*';
 const DEFAULT_TRUST_PROXY_HEADERS = false;
+const DEFAULT_CANONICAL_BASE_URL = 'https://ip.itisuniqueofficial.com';
 
 export function getConfig(env = {}) {
   const corsAllowedOrigins = parseList(env.CORS_ALLOWED_ORIGINS, DEFAULT_CORS_ALLOWED_ORIGINS);
   const trustProxyHeaders = parseBoolean(env.TRUST_PROXY_HEADERS, DEFAULT_TRUST_PROXY_HEADERS);
-  const docsBaseUrl = typeof env.DOCS_BASE_URL === 'string' ? env.DOCS_BASE_URL.trim() : '';
+  const docsBaseUrlRaw = typeof env.DOCS_BASE_URL === 'string' ? env.DOCS_BASE_URL.trim() : '';
+  const canonicalBaseUrlRaw =
+    typeof env.CANONICAL_BASE_URL === 'string' ? env.CANONICAL_BASE_URL.trim() : '';
+  const canonicalBaseUrl = normalizeBaseUrl(canonicalBaseUrlRaw || DEFAULT_CANONICAL_BASE_URL);
+  const docsBaseUrl = normalizeBaseUrl(docsBaseUrlRaw || canonicalBaseUrl);
 
   return {
     corsAllowedOrigins,
     trustProxyHeaders,
-    docsBaseUrl
+    docsBaseUrl,
+    canonicalBaseUrl
   };
 }
 
@@ -47,4 +53,26 @@ function parseBoolean(value, fallback) {
     return false;
   }
   return fallback;
+}
+
+function normalizeBaseUrl(value) {
+  if (typeof value !== 'string') {
+    return '';
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return '';
+  }
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+      return '';
+    }
+    url.pathname = '';
+    url.search = '';
+    url.hash = '';
+    return url.origin;
+  } catch {
+    return '';
+  }
 }

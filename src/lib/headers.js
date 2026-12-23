@@ -8,8 +8,7 @@ const SECURITY_HEADERS = {
   'Referrer-Policy': 'no-referrer',
   'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
   'Cross-Origin-Resource-Policy': 'cross-origin',
-  'Cross-Origin-Opener-Policy': 'same-origin',
-  'X-Robots-Tag': 'noindex, nofollow'
+  'Cross-Origin-Opener-Policy': 'same-origin'
 };
 
 const DOCS_CSP = [
@@ -33,6 +32,8 @@ export function applySecurityHeaders(headers, { contentType = '' } = {}) {
 
   const isHtml = contentType.includes('text/html');
   headers.set('Content-Security-Policy', isHtml ? DOCS_CSP : API_CSP);
+  // Only the documentation pages are indexable; API responses return live caller data.
+  headers.set('X-Robots-Tag', isHtml ? 'index, follow' : 'noindex, nofollow');
 
   // HSTS is safe on Cloudflare-served HTTPS endpoints; browsers ignore on plain HTTP.
   headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
