@@ -1,18 +1,87 @@
 /**
- * Documentation HTML renderer.
- * Generated from shared endpoint definitions to avoid duplication.
+ * Complete technical documentation renderer (`/docs`).
+ * Endpoint reference and examples are generated from shared definitions.
  */
 
 import { API_VERSION, getEndpoints } from './endpoints.js';
+import { escapeHtml, renderHtmlPage, renderSiteFooter, renderSiteHeader } from './html.js';
 
-function escapeHtml(value) {
-  return String(value)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+const DOCS_CSS = `
+    .layout {
+      display: grid;
+      grid-template-columns: 260px minmax(0, 1fr);
+      gap: 28px;
+      padding: 28px 0 40px;
+      align-items: start;
+    }
+    .sidebar {
+      position: sticky;
+      top: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+    }
+    .sidebar h2 {
+      margin: 0 0 10px;
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+    .nav-list { list-style: none; margin: 0; padding: 0; }
+    .nav-list li { margin: 0; }
+    .nav-list a {
+      display: block;
+      padding: 7px 0;
+      color: #334055;
+      font-size: 0.94rem;
+      border-bottom: 1px solid #f0f2f5;
+    }
+    .nav-list li:last-child a { border-bottom: none; }
+    .nav-list a:hover { color: var(--accent); text-decoration: none; }
+    .content { min-width: 0; }
+    .endpoint-group { margin-top: 20px; }
+    .endpoint-group:first-of-type { margin-top: 8px; }
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.93rem;
+      min-width: 560px;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      vertical-align: top;
+      border-bottom: 1px solid #eaedf2;
+    }
+    th {
+      background: #f7f9fb;
+      color: #3b4557;
+      font-weight: 600;
+      font-size: 0.84rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    tr:last-child td { border-bottom: none; }
+    .try-cell { white-space: nowrap; width: 70px; }
+    .try-link { font-size: 0.86rem; font-weight: 600; }
+    @media (max-width: 960px) {
+      .layout { grid-template-columns: 1fr; gap: 20px; }
+      .sidebar { position: static; }
+    }
+    @media (max-width: 640px) {
+      .nav-list { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+      .nav-list a { border-bottom: none; padding: 4px 0; font-size: 0.9rem; }
+      .sidebar h2 { margin-bottom: 6px; }
+      th, td { padding: 9px 10px; }
+    }`;
 
 function groupEndpoints(endpoints) {
   const groups = new Map();
@@ -62,336 +131,9 @@ ${renderEndpointRows(endpoints, baseUrl)}
 export function renderDocsPage({ baseUrl, canonicalBaseUrl = baseUrl }) {
   const safeBase = escapeHtml(baseUrl);
   const endpointSections = renderEndpointSections(baseUrl);
-  const year = new Date().getUTCFullYear();
-  const canonical = `${escapeHtml(canonicalBaseUrl)}/`;
+  const canonical = `${escapeHtml(canonicalBaseUrl)}/docs`;
 
-  return `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Free, fast IP &amp; geolocation API. Get your public IP, country, city, ASN, timezone, and network details via simple JSON or plain-text endpoints. IPv4/IPv6 ready.">
-  <meta name="robots" content="index,follow,max-snippet:-1,max-image-preview:large,max-video-preview:-1">
-  <meta name="theme-color" content="#1f5eff">
-  <meta property="og:type" content="website">
-  <meta property="og:title" content="Edge IP Geo API — Fast IP &amp; Geolocation API">
-  <meta property="og:description" content="Free, fast IP &amp; geolocation API. Get your public IP, country, city, ASN, timezone, and network details via simple JSON or plain-text endpoints.">
-  <meta property="og:url" content="${canonical}">
-  <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="Edge IP Geo API — Fast IP &amp; Geolocation API">
-  <meta name="twitter:description" content="Free, fast IP &amp; geolocation API with JSON/plain-text endpoints. IPv4/IPv6 ready.">
-  <link rel="canonical" href="${canonical}">
-  <link rel="icon" href="/favicon.ico">
-  <style>
-    :root {
-      --bg: #f7f8fa;
-      --surface: #ffffff;
-      --surface-alt: #fbfcfd;
-      --text: #1a1f2b;
-      --muted: #5d6676;
-      --border: #e3e7ee;
-      --accent: #1f5eff;
-      --accent-soft: #eef3ff;
-      --code-bg: #f2f4f8;
-      --ok: #1a7f4b;
-      --radius: 10px;
-      --max: 1120px;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
-    }
-    * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
-    body {
-      margin: 0;
-      font-family: var(--sans);
-      color: var(--text);
-      background: var(--bg);
-      line-height: 1.6;
-      -webkit-font-smoothing: antialiased;
-    }
-    a { color: var(--accent); text-decoration: none; }
-    a:hover { text-decoration: underline; }
-    code, pre {
-      font-family: var(--mono);
-      font-size: 0.92em;
-    }
-    code {
-      background: var(--code-bg);
-      padding: 0.15em 0.4em;
-      border-radius: 4px;
-      word-break: break-word;
-    }
-    pre {
-      margin: 0;
-      padding: 16px;
-      overflow-x: auto;
-      background: #1b2230;
-      color: #e9edf3;
-      border-radius: 8px;
-      line-height: 1.55;
-      font-size: 0.88rem;
-    }
-    pre code {
-      background: transparent;
-      padding: 0;
-      color: inherit;
-    }
-    .wrap {
-      max-width: var(--max);
-      margin: 0 auto;
-      padding: 0 20px;
-    }
-    .site-header {
-      background: var(--surface);
-      border-bottom: 1px solid var(--border);
-      padding: 28px 0 24px;
-    }
-    .brand {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 16px;
-      flex-wrap: wrap;
-    }
-    .brand h1 {
-      margin: 0;
-      font-size: 1.9rem;
-      line-height: 1.2;
-      letter-spacing: -0.01em;
-    }
-    .tagline {
-      margin: 8px 0 0;
-      color: var(--muted);
-      max-width: 720px;
-      font-size: 1.02rem;
-    }
-    .badge-row {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-      margin-top: 14px;
-    }
-    .badge {
-      display: inline-block;
-      padding: 4px 10px;
-      font-size: 0.78rem;
-      font-weight: 600;
-      border-radius: 999px;
-      background: var(--accent-soft);
-      color: #2447a8;
-      border: 1px solid #dbe6ff;
-      letter-spacing: 0.01em;
-    }
-    .version-badge {
-      background: #eef8f2;
-      color: #1a6a40;
-      border-color: #d7ecdf;
-    }
-    .layout {
-      display: grid;
-      grid-template-columns: 260px minmax(0, 1fr);
-      gap: 28px;
-      padding: 28px 0 40px;
-      align-items: start;
-    }
-    .sidebar {
-      position: sticky;
-      top: 16px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 18px;
-    }
-    .sidebar h2 {
-      margin: 0 0 10px;
-      font-size: 0.82rem;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--muted);
-    }
-    .nav-list {
-      list-style: none;
-      margin: 0;
-      padding: 0;
-    }
-    .nav-list li { margin: 0; }
-    .nav-list a {
-      display: block;
-      padding: 7px 0;
-      color: #334055;
-      font-size: 0.94rem;
-      border-bottom: 1px solid #f0f2f5;
-    }
-    .nav-list li:last-child a { border-bottom: none; }
-    .nav-list a:hover { color: var(--accent); text-decoration: none; }
-    .content { min-width: 0; }
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 24px;
-      margin-bottom: 20px;
-    }
-    .card h2 {
-      margin: 0 0 14px;
-      font-size: 1.35rem;
-      line-height: 1.3;
-      letter-spacing: -0.01em;
-    }
-    .card h3 {
-      margin: 22px 0 10px;
-      font-size: 1.02rem;
-      color: #243044;
-    }
-    .card h3:first-of-type { margin-top: 6px; }
-    .card p { margin: 0 0 12px; color: #333b4a; }
-    .card p:last-child { margin-bottom: 0; }
-    .muted { color: var(--muted); }
-    .endpoint-group { margin-top: 20px; }
-    .endpoint-group:first-of-type { margin-top: 8px; }
-    .table-wrap {
-      overflow-x: auto;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      background: var(--surface);
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.93rem;
-      min-width: 560px;
-    }
-    th, td {
-      text-align: left;
-      padding: 10px 12px;
-      vertical-align: top;
-      border-bottom: 1px solid #eaedf2;
-    }
-    th {
-      background: #f7f9fb;
-      color: #3b4557;
-      font-weight: 600;
-      font-size: 0.84rem;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-    }
-    tr:last-child td { border-bottom: none; }
-    .try-cell { white-space: nowrap; width: 70px; }
-    .try-link {
-      font-size: 0.86rem;
-      font-weight: 600;
-    }
-    .example-block { margin-top: 14px; }
-    .example-label {
-      display: inline-block;
-      margin-bottom: 6px;
-      font-size: 0.78rem;
-      font-weight: 700;
-      color: #4a5568;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-    }
-    .grid-2 {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 16px;
-    }
-    .note {
-      padding: 12px 14px;
-      background: #f8fafc;
-      border: 1px solid #e7ebf1;
-      border-left: 4px solid #8aa7e8;
-      border-radius: 6px;
-      color: #3d4656;
-      font-size: 0.94rem;
-      margin-top: 12px;
-    }
-    .param-list {
-      margin: 10px 0 0;
-      padding-left: 18px;
-      color: #333b4a;
-    }
-    .param-list li { margin: 8px 0; }
-    .pill {
-      display: inline-block;
-      padding: 2px 8px;
-      font-size: 0.75rem;
-      font-family: var(--mono);
-      background: #f0f3f7;
-      border: 1px solid #e2e7ee;
-      border-radius: 4px;
-      color: #334055;
-    }
-    .footer {
-      padding: 10px 0 36px;
-      color: var(--muted);
-      font-size: 0.9rem;
-    }
-    .footer-inner {
-      display: flex;
-      justify-content: space-between;
-      gap: 16px;
-      flex-wrap: wrap;
-      border-top: 1px solid var(--border);
-      padding-top: 18px;
-    }
-    @media (max-width: 960px) {
-      .layout {
-        grid-template-columns: 1fr;
-        gap: 20px;
-      }
-      .sidebar {
-        position: static;
-      }
-      .grid-2 { grid-template-columns: 1fr; }
-    }
-    @media (max-width: 640px) {
-      .wrap { padding: 0 14px; }
-      .site-header { padding: 22px 0 18px; }
-      .brand h1 { font-size: 1.6rem; }
-      .card { padding: 18px; }
-      pre { padding: 13px; font-size: 0.82rem; }
-      th, td { padding: 9px 10px; }
-    }
-    @media (max-width: 640px) {
-      .nav-list {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px 12px;
-      }
-      .nav-list a {
-        border-bottom: none;
-        padding: 4px 0;
-        font-size: 0.9rem;
-      }
-      .sidebar h2 { margin-bottom: 6px; }
-      .card h2 { font-size: 1.2rem; }
-      .card h3 { font-size: 0.98rem; }
-      .badge { font-size: 0.74rem; }
-      .example-label { font-size: 0.74rem; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      html { scroll-behavior: auto; }
-    }
-  </style>
-</head>
-<body>
-  <header class="site-header">
-    <div class="wrap">
-      <div class="brand">
-        <div>
-          <h1>Edge IP Geo API</h1>
-          <p class="tagline">A fast, secure, production-grade IP &amp; geolocation API running on Cloudflare Workers. Built for reliable IPv4/IPv6 detection with consistent, developer-friendly responses.</p>
-          <div class="badge-row">
-            <span class="badge">Cloudflare Workers</span>
-            <span class="badge">IPv4 + IPv6</span>
-            <span class="badge">JSON / Plain Text</span>
-            <span class="badge version-badge">v${escapeHtml(API_VERSION)}</span>
-          </div>
-        </div>
-      </div>
-    </div>
-  </header>
+  const body = `${renderSiteHeader({ active: 'docs', compact: true })}
 
   <div class="wrap">
     <div class="layout">
@@ -400,20 +142,24 @@ export function renderDocsPage({ baseUrl, canonicalBaseUrl = baseUrl }) {
         <ul class="nav-list">
           <li><a href="#overview">Overview</a></li>
           <li><a href="#base-url">Base URL</a></li>
+          <li><a href="#methods">Request methods</a></li>
           <li><a href="#endpoints">Endpoints</a></li>
-          <li><a href="#formats">Formats &amp; parameters</a></li>
-          <li><a href="#examples">Examples</a></li>
-          <li><a href="#errors">Error responses</a></li>
+          <li><a href="#formats">Content negotiation</a></li>
+          <li><a href="#schemas">Response schemas</a></li>
+          <li><a href="#examples">Usage examples</a></li>
+          <li><a href="#errors">Error responses &amp; status codes</a></li>
           <li><a href="#cors">CORS</a></li>
+          <li><a href="#security">Security</a></li>
+          <li><a href="#ip-behavior">IPv4 &amp; IPv6 behavior</a></li>
           <li><a href="#notes">Notes</a></li>
         </ul>
       </nav>
 
       <main class="content">
         <section id="overview" class="card">
-          <h2>Overview</h2>
+          <h1>Edge IP Geo API Documentation</h1>
           <p>Edge IP Geo API returns the caller's IP address and Cloudflare-derived geolocation/network metadata. It is designed to be lightweight, predictable, and safe to use from browsers, scripts, and backend services.</p>
-          <p>All endpoints respond to <code>GET</code> (and <code>HEAD</code> where applicable). Responses are available as JSON or plain text, and errors use a consistent JSON structure.</p>
+          <p>Responses are available as JSON, plain text, and XML. Errors use a consistent JSON structure. Current API version: <code>v${escapeHtml(API_VERSION)}</code>.</p>
         </section>
 
         <section id="base-url" class="card">
@@ -423,6 +169,11 @@ export function renderDocsPage({ baseUrl, canonicalBaseUrl = baseUrl }) {
           <p class="muted" style="margin-top:12px;">Example request: <code>${safeBase}/country?format=plain</code></p>
         </section>
 
+        <section id="methods" class="card">
+          <h2>Request methods</h2>
+          <p>All endpoints accept <code>GET</code> and <code>HEAD</code>. <code>HEAD</code> returns the same status and headers (including <code>Content-Length</code>) with an empty body. Browser preflight uses <code>OPTIONS</code>. Other methods receive <code>405 Method Not Allowed</code> with an <code>Allow</code> header.</p>
+        </section>
+
         <section id="endpoints" class="card">
           <h2>Endpoints</h2>
           <p>Every endpoint works independently. Fields that are unavailable in the current Cloudflare context are returned as <code>null</code> (never fabricated).</p>
@@ -430,8 +181,8 @@ export function renderDocsPage({ baseUrl, canonicalBaseUrl = baseUrl }) {
         </section>
 
         <section id="formats" class="card">
-          <h2>Formats &amp; query parameters</h2>
-          <p>Control the response format using a query parameter or the <code>Accept</code> header. The query parameter takes precedence.</p>
+          <h2>Content negotiation</h2>
+          <p>Control the response representation using a query parameter or the <code>Accept</code> header. The query parameter takes precedence.</p>
           <ul class="param-list">
             <li><span class="pill">format=json</span> (default) — Returns <code>application/json; charset=utf-8</code>.</li>
             <li><span class="pill">format=plain</span> (also <code>text</code>/<code>txt</code>) — Returns <code>text/plain; charset=utf-8</code>. For object endpoints, the JSON value is returned as text.</li>
@@ -440,7 +191,7 @@ export function renderDocsPage({ baseUrl, canonicalBaseUrl = baseUrl }) {
             <li><span class="pill">pretty=1</span> (also <code>true</code>/<code>yes</code>) — Pretty-prints JSON and XML responses.</li>
           </ul>
           <div class="note">
-            <strong>Accept header:</strong> Quality values and wildcards are respected (<code>application/json</code>, <code>application/xml</code>, <code>text/xml</code>, <code>text/plain</code>, <code>*/*</code>). JSON is the deterministic default. Unsupported formats or unacceptable <code>Accept</code> headers return <code>406 Not Acceptable</code>.
+            <strong>Accept header:</strong> Quality values and wildcards are respected (<code>application/json</code>, <code>application/xml</code>, <code>text/xml</code>, <code>text/plain</code>, <code>*/*</code>). JSON is the deterministic default. Unsupported formats or unacceptable <code>Accept</code> headers return <code>406 Not Acceptable</code> with <code>Vary: Accept</code>.
           </div>
           <div class="grid-2" style="margin-top:16px;">
             <div class="example-block">
@@ -466,6 +217,41 @@ export function renderDocsPage({ baseUrl, canonicalBaseUrl = baseUrl }) {
           </div>
         </section>
 
+        <section id="schemas" class="card">
+          <h2>Response schemas</h2>
+          <p>Scalar endpoints return a raw JSON value (string, number, or <code>null</code>). Combined endpoints return objects with stable field names; unavailable fields are <code>null</code>.</p>
+          <div class="example-block">
+            <span class="example-label">GET /ip</span>
+            <pre><code>{
+  "ip": "203.0.113.10",
+  "version": 4
+}</code></pre>
+          </div>
+          <div class="example-block">
+            <span class="example-label">GET /network</span>
+            <pre><code>{
+  "ip": "203.0.113.10",
+  "version": 4,
+  "asn": 13335,
+  "isp": "Cloudflare, Inc.",
+  "organization": "Cloudflare, Inc.",
+  "colo": "SFO"
+}</code></pre>
+          </div>
+          <div class="example-block">
+            <span class="example-label">GET /full</span>
+            <pre><code>{
+  "ip": "203.0.113.10",
+  "version": 4,
+  "location": { "ip": "203.0.113.10", "country": "US", "city": "San Francisco" },
+  "network": { "ip": "203.0.113.10", "version": 4, "asn": 13335 },
+  "http": { "method": "GET", "protocol": "https", "host": "ip.itisuniqueofficial.com" },
+  "headers": { "user-agent": "..." }
+}</code></pre>
+          </div>
+          <p class="muted" style="margin-top:12px;">Fields shown above are representative examples; see the endpoint table for the complete list of paths.</p>
+        </section>
+
         <section id="examples" class="card">
           <h2>Usage examples</h2>
 
@@ -476,6 +262,9 @@ curl -s "${safeBase}/full?pretty=1"
 
 # Plain text
 curl -s "${safeBase}/ip?format=plain"
+
+# XML
+curl -s "${safeBase}/country?format=xml"
 
 # Using Accept header
 curl -s -H "Accept: text/plain" "${safeBase}/country"</code></pre>
@@ -508,7 +297,7 @@ echo $data['country'] . PHP_EOL;</code></pre>
         </section>
 
         <section id="errors" class="card">
-          <h2>Error responses</h2>
+          <h2>Error responses &amp; HTTP status codes</h2>
           <p>Errors are returned as JSON with a consistent structure. The HTTP status code matches <code>error.code</code>.</p>
           <div class="example-block">
             <span class="example-label">Example (404)</span>
@@ -522,7 +311,20 @@ echo $data['country'] . PHP_EOL;</code></pre>
   }
 }</code></pre>
           </div>
-          <p style="margin-top:12px;">Common status codes: <code>400</code> invalid request, <code>404</code> not found, <code>405</code> method not allowed, <code>500</code> internal error.</p>
+          <div class="table-wrap" style="margin-top:16px;">
+            <table>
+              <thead><tr><th>Status</th><th>Meaning</th></tr></thead>
+              <tbody>
+                <tr><td><code>200</code></td><td>Successful response.</td></tr>
+                <tr><td><code>301</code></td><td>Canonical domain redirect.</td></tr>
+                <tr><td><code>403</code></td><td>Origin not allowed by the CORS allowlist.</td></tr>
+                <tr><td><code>404</code></td><td>Endpoint not found.</td></tr>
+                <tr><td><code>405</code></td><td>Method not allowed (see <code>Allow</code> header).</td></tr>
+                <tr><td><code>406</code></td><td>Unsupported <code>format</code> or unacceptable <code>Accept</code> header.</td></tr>
+                <tr><td><code>500</code></td><td>Unexpected internal error (no stack traces exposed).</td></tr>
+              </tbody>
+            </table>
+          </div>
         </section>
 
         <section id="cors" class="card">
@@ -530,9 +332,25 @@ echo $data['country'] . PHP_EOL;</code></pre>
           <p>CORS is enabled for public use. By default the API allows all origins (<code>*</code>). Operators can restrict access with the <code>CORS_ALLOWED_ORIGINS</code> environment variable (comma-separated exact origins).</p>
           <ul class="param-list">
             <li>Allowed methods: <code>GET, HEAD, OPTIONS</code></li>
+            <li>Allowed request headers: <code>Accept, Content-Type</code></li>
             <li>Preflight requests (<code>OPTIONS</code>) are handled correctly.</li>
             <li>Disallowed origins receive a <code>403</code> JSON error.</li>
           </ul>
+        </section>
+
+        <section id="security" class="card">
+          <h2>Security</h2>
+          <ul class="param-list">
+            <li><strong>No API keys:</strong> Public endpoints require no credentials or secrets.</li>
+            <li><strong>Strict IP trust:</strong> Client IP comes from Cloudflare's trusted <code>CF-Connecting-IP</code> (with verified <code>CF-Connecting-IPv6</code> / <code>True-Client-IP</code> fallbacks). <code>X-Forwarded-For</code> and <code>X-Real-IP</code> are ignored unless <code>TRUST_PROXY_HEADERS</code> is explicitly enabled.</li>
+            <li><strong>Safe headers:</strong> Every response includes <code>X-Content-Type-Options: nosniff</code>, a restrictive Content-Security-Policy, and standard security headers. <code>/headers</code> exposes only an allowlist of non-sensitive headers.</li>
+            <li><strong>No MIME confusion:</strong> Response bodies, MIME types, charsets, and <code>Vary</code> headers are generated centrally and validated.</li>
+          </ul>
+        </section>
+
+        <section id="ip-behavior" class="card">
+          <h2>IPv4 &amp; IPv6 behavior</h2>
+          <p>Both IPv4 and IPv6 clients are supported, including compressed, expanded, and IPv4-mapped IPv6 addresses. <code>/ip/version</code> returns <code>4</code> or <code>6</code> based on the normalized client IP. When the client IP cannot be determined from trusted metadata, IP-dependent fields are <code>null</code> (never guessed).</p>
         </section>
 
         <section id="notes" class="card">
@@ -540,20 +358,24 @@ echo $data['country'] . PHP_EOL;</code></pre>
           <ul class="param-list">
             <li><strong>Privacy:</strong> The API returns data about the calling request's IP. It does not require API keys and does not store request data.</li>
             <li><strong>Accuracy:</strong> Geolocation is derived from Cloudflare metadata and is approximate. Missing fields are returned as <code>null</code>.</li>
-            <li><strong>IP detection:</strong> The client IP is taken from Cloudflare's trusted <code>CF-Connecting-IP</code> header. Forwarding headers are ignored unless explicitly trusted via configuration.</li>
             <li><strong>Caching:</strong> API responses are marked <code>no-store</code> because they are personalized. Documentation assets may be cached.</li>
           </ul>
         </section>
       </main>
     </div>
 
-    <footer class="footer">
-      <div class="footer-inner">
-        <div>Edge IP Geo API <span class="muted">v${escapeHtml(API_VERSION)}</span></div>
-        <div class="muted">&copy; ${year} ITISUNIQUEOFFICIAL. MIT License.</div>
-      </div>
-    </footer>
-  </div>
-</body>
-</html>`;
+    ${renderSiteFooter()}
+  </div>`;
+
+  return renderHtmlPage({
+    title: 'API Documentation — Edge IP Geo API',
+    description:
+      'Complete Edge IP Geo API documentation: endpoint reference, request methods, parameters, content negotiation, response schemas, error codes, CORS, security, IPv4/IPv6 behavior, and cURL, JavaScript, and PHP examples.',
+    ogTitle: 'API Documentation — Edge IP Geo API',
+    ogDescription:
+      'Complete endpoint reference, response schemas, content negotiation, error codes, and code examples for Edge IP Geo API.',
+    canonical,
+    extraCss: DOCS_CSS,
+    body
+  });
 }

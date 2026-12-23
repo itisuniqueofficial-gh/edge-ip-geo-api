@@ -25,7 +25,9 @@ These guidelines are for humans and coding agents working in this codebase.
 - `src/lib/xml.js` — XML serialization, escaping, sitemap generation and validation.
 - `src/lib/cors.js` — CORS decision logic.
 - `src/lib/headers.js` — security headers and safe header exposure.
-- `src/lib/docs.js` — docs HTML rendering (generated from endpoint definitions).
+- `src/lib/html.js` — shared HTML shell, escaping, and design tokens.
+- `src/lib/home.js` — dedicated API homepage renderer (`/`).
+- `src/lib/docs.js` — documentation renderer (`/docs`, generated from endpoint definitions).
 - `test/` — Vitest tests (Workers pool).
 
 ## Architecture principles

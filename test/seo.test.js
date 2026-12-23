@@ -13,7 +13,7 @@ describe('Canonical base URL & SEO', () => {
     expect(config.docsBaseUrl).toBe(CANONICAL);
   });
 
-  it('docs include canonical link, SEO metadata, viewport, and canonical examples', async () => {
+  it('homepage includes canonical link, SEO metadata, viewport, and canonical examples', async () => {
     const { res, text } = await fetchText(app, '/');
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('text/html');
@@ -23,13 +23,14 @@ describe('Canonical base URL & SEO', () => {
     expect(text).toContain('<meta property="og:url"');
     expect(text).toContain('<meta name="robots" content="index,follow');
     expect(text).toContain(`${CANONICAL}/country`);
-    expect(text).toContain(`${CANONICAL}/full?pretty=1`);
+    expect(text).toContain(`${CANONICAL}/full`);
     expect(text).toContain('@media (max-width: 640px)');
   });
 
-  it('/docs uses the same canonical URL as /', async () => {
+  it('/docs uses its own canonical URL', async () => {
     const { text } = await fetchText(app, '/docs');
-    expect(text).toContain(`<link rel="canonical" href="${CANONICAL}/">`);
+    expect(text).toContain(`<link rel="canonical" href="${CANONICAL}/docs">`);
+    expect(text).toContain(`${CANONICAL}/full?pretty=1`);
   });
 
   it('HTML responses are indexable while API responses are noindex', async () => {

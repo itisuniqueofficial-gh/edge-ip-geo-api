@@ -12,7 +12,7 @@ Edge IP Geo API returns the caller's IP address and Cloudflare-derived geolocati
 - **Consistent responses** — stable JSON schemas, correct status codes, and predictable error payloads.
 - **Flexible formats** — JSON (default), pretty JSON (`?pretty=1`), plain text (`?format=plain` / `Accept: text/plain`), and XML (`?format=xml` / `Accept: application/xml`) with automatic MIME type and `Accept` negotiation.
 - **Secure by default** — strict CORS controls, security headers, CSP, safe header exposure, and no secret leakage.
-- **Built-in docs** — responsive, SEO-friendly documentation page served at `/` and `/docs`.
+- **Built-in site** — lightweight API homepage at `/` and complete responsive, SEO-friendly documentation at `/docs`.
 - **Canonical domain** — defaults to `https://ip.itisuniqueofficial.com`, with automatic `301` redirects from `*.pages.dev`, `*.workers.dev`, `www`, parent domain, and HTTP to the canonical URL.
 - **Tested** — automated Vitest tests covering endpoints, formats, IP handling, CORS, security, SEO, redirects, and error cases.
 - **CI-ready** — GitHub Actions for linting, formatting, tests, Wrangler dry-run checks, and dependency audits.
@@ -59,8 +59,8 @@ Edge IP Geo API returns the caller's IP address and Cloudflare-derived geolocati
 
 | Endpoint       | Description                                              |
 | -------------- | -------------------------------------------------------- |
-| `/`            | Documentation homepage                                   |
-| `/docs`        | Documentation homepage                                   |
+| `/`            | API homepage (overview and quick access)                 |
+| `/docs`        | Complete technical documentation                         |
 | `/health`      | Health check                                             |
 | `/status`      | Service status                                           |
 | `/version`     | API version                                              |
@@ -198,12 +198,18 @@ Documentation includes `<link rel="canonical">`, Open Graph/Twitter metadata, a 
 │       ├── cloudflare.js   # Cloudflare metadata extraction
 │       ├── config.js       # Runtime config parsing
 │       ├── cors.js         # CORS policy
-│       ├── docs.js         # Documentation HTML renderer
+│       ├── docs.js         # Documentation HTML renderer (/docs)
 │       ├── endpoints.js    # Endpoint definitions (single source of truth)
-│       ├── format.js       # JSON/plain-text formatting & errors
+│       ├── format.js       # Representation selection & error bodies
 │       ├── headers.js      # Security/response headers
+│       ├── home.js         # API homepage renderer (/)
+│       ├── html.js         # Shared HTML layout, CSS & escaping
 │       ├── ip.js           # IP parsing/validation/normalization
-│       └── router.js       # Request routing
+│       ├── mime.js         # MIME registry & content detection
+│       ├── negotiate.js    # Accept-header negotiation
+│       ├── response.js     # Centralized response engine
+│       ├── router.js       # Request routing
+│       └── xml.js          # XML serialization, sitemaps & validation
 ├── test/                   # Vitest tests
 ├── AGENTS.md               # Development guidelines for agents
 ├── eslint.config.js

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import worker from '../src/index.js';
 import { renderDocsPage } from '../src/lib/docs.js';
+import { renderHomePage } from '../src/lib/home.js';
 import { makeRequest, fetchJson, fetchText } from './helpers.js';
 
 const app = worker;
@@ -175,13 +176,15 @@ describe('Error handling and routing', () => {
 });
 
 describe('Utility endpoints', () => {
-  it('GET / returns HTML docs', async () => {
+  it('GET / returns the API homepage', async () => {
     const { res, text } = await fetchText(app, '/');
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('text/html');
     expect(text).toContain('Edge IP Geo API');
     expect(text).toContain('/country');
-    expect(text).toContain('Usage examples');
+    expect(text).toContain('Operational');
+    expect(text).toContain('href="/docs"');
+    expect(text).not.toContain('Usage examples');
   });
 
   it('GET /docs returns HTML docs', async () => {
@@ -228,10 +231,12 @@ describe('Utility endpoints', () => {
     expect(body).toContain('<svg');
   });
 
-  it('docs escape HTML-sensitive base URL', () => {
-    const html = renderDocsPage({ baseUrl: 'https://example.test/<script>alert(1)</script>' });
-    expect(html).not.toContain('<script>alert(1)</script>');
-    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+  it('docs and homepage escape HTML-sensitive base URL', () => {
+    for (const renderer of [renderDocsPage, renderHomePage]) {
+      const html = renderer({ baseUrl: 'https://example.test/<script>alert(1)</script>' });
+      expect(html).not.toContain('<script>alert(1)</script>');
+      expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    }
   });
 });
 

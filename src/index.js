@@ -12,6 +12,7 @@ import {
   wantsPretty
 } from './lib/format.js';
 import { renderDocsPage } from './lib/docs.js';
+import { renderHomePage } from './lib/home.js';
 import { isMethodAllowed, matchRoute } from './lib/router.js';
 import {
   emptyResponse,
@@ -130,6 +131,7 @@ function handlePreflight(request, corsDecision) {
 function handleUtility(path, request, url, config, corsDecision) {
   switch (path) {
     case '/':
+      return handleHome(request, url, config, corsDecision);
     case '/docs':
       return handleDocs(request, url, config, corsDecision);
     case '/health':
@@ -156,7 +158,15 @@ function handleUtility(path, request, url, config, corsDecision) {
   }
 }
 
+function handleHome(request, url, config, corsDecision) {
+  return renderHtmlRoute(request, url, config, corsDecision, renderHomePage, 'Homepage');
+}
+
 function handleDocs(request, url, config, corsDecision) {
+  return renderHtmlRoute(request, url, config, corsDecision, renderDocsPage, 'Documentation');
+}
+
+function renderHtmlRoute(request, url, config, corsDecision, renderer, label) {
   if (!isMethodAllowed(request, ['GET'])) {
     return methodNotAllowedResponse(request, url, corsDecision);
   }
@@ -166,14 +176,14 @@ function handleDocs(request, url, config, corsDecision) {
       errorBody({
         status: 406,
         error: 'Not Acceptable',
-        message: 'Documentation is available as text/html.',
+        message: `${label} is available as text/html.`,
         path: url.pathname
       }),
       { available: HTML_REPRESENTATIONS, corsDecision }
     );
   }
   const baseUrl = resolveBaseUrl(url, config);
-  const html = renderDocsPage({
+  const html = renderer({
     baseUrl,
     canonicalBaseUrl: config.canonicalBaseUrl || baseUrl
   });
