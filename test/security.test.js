@@ -161,9 +161,9 @@ describe('Error handling and routing', () => {
     expect(data.error.code).toBe(405);
   });
 
-  it('returns 400 for invalid format', async () => {
+  it('returns 406 for invalid format', async () => {
     const { res, data } = await fetchJson(app, '/ip?format=yaml');
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(406);
     expect(data.error.message).toContain('Invalid format');
   });
 

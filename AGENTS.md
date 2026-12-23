@@ -18,7 +18,11 @@ These guidelines are for humans and coding agents working in this codebase.
 - `src/lib/router.js` — path normalization and route matching.
 - `src/lib/cloudflare.js` — safe extraction of Cloudflare request metadata.
 - `src/lib/ip.js` — IP parsing/validation/normalization (IPv4/IPv6/mapped IPv6).
-- `src/lib/format.js` — JSON/plain-text formatting and error body shape.
+- `src/lib/format.js` — representation selection, formatting and error body shape.
+- `src/lib/response.js` — centralized response engine (MIME, headers, length, cache).
+- `src/lib/mime.js` — MIME registry and content-based detection.
+- `src/lib/negotiate.js` — RFC 9110 `Accept` negotiation with quality values.
+- `src/lib/xml.js` — XML serialization, escaping, sitemap generation and validation.
 - `src/lib/cors.js` — CORS decision logic.
 - `src/lib/headers.js` — security headers and safe header exposure.
 - `src/lib/docs.js` — docs HTML rendering (generated from endpoint definitions).

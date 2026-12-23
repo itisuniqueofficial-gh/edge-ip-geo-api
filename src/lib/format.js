@@ -1,6 +1,24 @@
 /**
- * Response formatting helpers (JSON / plain text / pretty JSON).
+ * Response representation selection and payload serialization helpers.
+ * Response construction (headers, MIME type, status) lives in response.js.
  */
+
+import { getMimeType } from './mime.js';
+import { negotiateContentType } from './negotiate.js';
+import { toXml } from './xml.js';
+
+export const API_REPRESENTATIONS = ['json', 'plain', 'xml', 'xmlLegacy'];
+export const HTML_REPRESENTATIONS = ['html'];
+
+const FORMAT_ALIASES = Object.freeze({
+  json: 'json',
+  plain: 'plain',
+  text: 'plain',
+  txt: 'plain',
+  xml: 'xml',
+  'text-xml': 'xmlLegacy',
+  'xml-legacy': 'xmlLegacy'
+});
 
 export function wantsPretty(url) {
   const v = url.searchParams.get('pretty');
@@ -11,50 +29,33 @@ export function wantsPretty(url) {
   return normalized === '' || normalized === '1' || normalized === 'true' || normalized === 'yes';
 }
 
-export function resolveFormat(request, url) {
-  // Explicit query param takes precedence.
+/**
+ * Resolve the response representation.
+ * Explicit `?format=` always takes precedence over Accept negotiation.
+ * Returns { acceptable: false } for unsupported formats / unacceptable Accept.
+ */
+export function resolveFormat(request, url, { available = API_REPRESENTATIONS } = {}) {
   const qp = url.searchParams.get('format');
-  if (qp) {
+  if (qp !== null && qp !== '') {
     const normalized = qp.trim().toLowerCase();
-    if (normalized === 'plain' || normalized === 'text' || normalized === 'txt') {
-      return 'plain';
+    const representation = FORMAT_ALIASES[normalized] || null;
+    const contentType = representation ? getMimeType(representation) : null;
+    if (representation && contentType && available.includes(representation)) {
+      return { representation, contentType, source: 'query', acceptable: true };
     }
-    if (normalized === 'json') {
-      return 'json';
-    }
-    // Unknown format is handled by caller as 400.
-    return 'invalid';
+    return { representation: null, contentType: null, source: 'query', acceptable: false };
   }
 
-  // Fall back to Accept header.
-  const accept = request.headers.get('Accept') || '';
-  // If the client explicitly prefers text/plain and not json, use plain.
-  const acceptLower = accept.toLowerCase();
-  const wantsJson = acceptLower.includes('application/json') || acceptLower.includes('*/*');
-  const wantsPlain =
-    acceptLower.includes('text/plain') && !acceptLower.includes('application/json');
-
-  if (wantsPlain && !wantsJson) {
-    return 'plain';
+  const negotiated = negotiateContentType(request.headers.get('Accept'), available);
+  if (!negotiated) {
+    return { representation: null, contentType: null, source: 'accept', acceptable: false };
   }
-
-  return 'json';
-}
-
-export function jsonResponse(data, { pretty = false, status = 200, headers = new Headers() } = {}) {
-  const body = pretty ? JSON.stringify(data, null, 2) + '\n' : JSON.stringify(data);
-  headers.set('Content-Type', 'application/json; charset=utf-8');
-  return new Response(body, { status, headers });
-}
-
-export function textResponse(text, { status = 200, headers = new Headers() } = {}) {
-  headers.set('Content-Type', 'text/plain; charset=utf-8');
-  return new Response(String(text), { status, headers });
-}
-
-export function htmlResponse(html, { status = 200, headers = new Headers() } = {}) {
-  headers.set('Content-Type', 'text/html; charset=utf-8');
-  return new Response(html, { status, headers });
+  return {
+    representation: negotiated.representation,
+    contentType: negotiated.contentType,
+    source: negotiated.matched === 'default' ? 'default' : 'accept',
+    acceptable: true
+  };
 }
 
 export function errorBody({ status, error, message, path, details }) {
@@ -89,4 +90,8 @@ export function toPlainText(value) {
     return JSON.stringify(value);
   }
   return String(value);
+}
+
+export function toXmlBody(value, { pretty = false } = {}) {
+  return toXml(value, { pretty });
 }

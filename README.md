@@ -10,7 +10,7 @@ Edge IP Geo API returns the caller's IP address and Cloudflare-derived geolocati
 - **IPv4 + IPv6** — supports IPv4, compressed/expanded IPv6, and IPv4-mapped IPv6.
 - **Reliable IP detection** — uses Cloudflare's trusted `CF-Connecting-IP` by default; proxy forwarding headers are only trusted when explicitly enabled.
 - **Consistent responses** — stable JSON schemas, correct status codes, and predictable error payloads.
-- **Flexible formats** — JSON (default), pretty JSON (`?pretty=1`), or plain text (`?format=plain` / `Accept: text/plain`).
+- **Flexible formats** — JSON (default), pretty JSON (`?pretty=1`), plain text (`?format=plain` / `Accept: text/plain`), and XML (`?format=xml` / `Accept: application/xml`) with automatic MIME type and `Accept` negotiation.
 - **Secure by default** — strict CORS controls, security headers, CSP, safe header exposure, and no secret leakage.
 - **Built-in docs** — responsive, SEO-friendly documentation page served at `/` and `/docs`.
 - **Canonical domain** — defaults to `https://ip.itisuniqueofficial.com`, with automatic `301` redirects from `*.pages.dev`, `*.workers.dev`, `www`, parent domain, and HTTP to the canonical URL.
@@ -90,6 +90,14 @@ curl -s "https://<your-worker>.workers.dev/country?format=plain"
 curl -s "https://<your-worker>.workers.dev/full?pretty=1"
 ```
 
+### XML
+
+```bash
+curl -s "https://<your-worker>.workers.dev/country?format=xml"
+# <?xml version="1.0" encoding="UTF-8"?>
+# <response>US</response>
+```
+
 ### Accept header
 
 ```bash
@@ -97,14 +105,14 @@ curl -s -H "Accept: text/plain" "https://<your-worker>.workers.dev/country"
 # US
 ```
 
-The `format` query parameter takes precedence over the `Accept` header.
+The `format` query parameter takes precedence over the `Accept` header. `Accept` supports quality values (`q`), wildcards (`application/*`, `*/*`), and deterministic defaults. Unsupported `format` values or unacceptable `Accept` headers return `406 Not Acceptable`. All responses are built through the centralized engine in `src/lib/response.js`, which matches body, `Content-Type`, charset, `Content-Length`, `Vary`, caching, and security headers.
 
 ## Query parameters
 
-| Parameter | Values                                   | Description              |
-| --------- | ---------------------------------------- | ------------------------ |
-| `format`  | `json` (default), `plain` (`text`/`txt`) | Response format          |
-| `pretty`  | `1`, `true`, `yes`                       | Pretty-print JSON output |
+| Parameter | Values                                                      | Description                  |
+| --------- | ----------------------------------------------------------- | ---------------------------- |
+| `format`  | `json` (default), `plain` (`text`/`txt`), `xml`, `text-xml` | Response representation      |
+| `pretty`  | `1`, `true`, `yes`                                          | Pretty-print JSON/XML output |
 
 ## Error responses
 
@@ -124,9 +132,9 @@ Errors return a consistent JSON structure:
 
 Common status codes:
 
-- `400` — invalid request (e.g., unsupported `format` value)
 - `403` — origin not allowed by CORS allowlist
 - `404` — endpoint not found
+- `406` — unsupported `format` value or unacceptable `Accept` header
 - `405` — method not allowed
 - `500` — internal server error
 

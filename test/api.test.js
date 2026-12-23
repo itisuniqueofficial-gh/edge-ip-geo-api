@@ -258,11 +258,21 @@ describe('Endpoint payloads', () => {
     expect(data).toBe('US');
   });
 
-  it('invalid format returns 400', async () => {
-    const { res, data } = await fetchJson(app, '/country?format=xml');
-    expect(res.status).toBe(400);
+  it('unsupported format returns 406 Not Acceptable', async () => {
+    const { res, data } = await fetchJson(app, '/country?format=yaml');
+    expect(res.status).toBe(406);
+    expect(res.headers.get('vary')).toContain('Accept');
     expect(data.success).toBe(false);
-    expect(data.error.code).toBe(400);
+    expect(data.error.code).toBe(406);
+  });
+
+  it('?format=xml returns valid XML with application/xml MIME type', async () => {
+    const res = await app.fetch(makeRequest('/country?format=xml'), {}, {});
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('application/xml; charset=utf-8');
+    const text = await res.text();
+    expect(text.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true);
+    expect(text).toContain('<response>US</response>');
   });
 });
 

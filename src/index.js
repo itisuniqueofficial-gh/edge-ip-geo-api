@@ -3,32 +3,42 @@ import { extractMetadata } from './lib/cloudflare.js';
 import { resolveCors, isPreflight } from './lib/cors.js';
 import { API_VERSION, getEndpointByPath, getEndpoints } from './lib/endpoints.js';
 import {
+  API_REPRESENTATIONS,
   errorBody,
-  htmlResponse,
-  jsonResponse,
+  HTML_REPRESENTATIONS,
   resolveFormat,
-  textResponse,
   toPlainText,
+  toXmlBody,
   wantsPretty
 } from './lib/format.js';
-import { withCommonHeaders } from './lib/headers.js';
 import { renderDocsPage } from './lib/docs.js';
 import { isMethodAllowed, matchRoute } from './lib/router.js';
+import {
+  emptyResponse,
+  htmlResponse,
+  jsonResponse,
+  notAcceptableResponse,
+  textResponse,
+  xmlResponse
+} from './lib/response.js';
+import { renderSitemap } from './lib/xml.js';
 
 const FAVICON_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="none" stroke="#1f5eff" stroke-width="2"/><ellipse cx="16" cy="16" rx="6" ry="14" fill="none" stroke="#1f5eff" stroke-width="1.5"/><line x1="2" y1="16" x2="30" y2="16" stroke="#1f5eff" stroke-width="1.5"/><circle cx="16" cy="16" r="2" fill="#1f5eff"/></svg>';
+
+const STATIC_CACHE = 'public, max-age=3600, s-maxage=86400';
 
 export default {
   async fetch(request, env) {
     const config = getConfig(env);
     const url = new URL(request.url);
 
-    const redirect = maybeRedirectToCanonical(url, config);
+    const corsDecision = resolveCors(request, config);
+
+    const redirect = maybeRedirectToCanonical(url, config, corsDecision);
     if (redirect) {
       return redirect;
     }
-
-    const corsDecision = resolveCors(request, config);
 
     // CORS preflight
     if (isPreflight(request)) {
@@ -72,8 +82,7 @@ export default {
             corsDecision,
             404,
             'Not Found',
-            'The requested endpoint does not exist.',
-            null
+            'The requested endpoint does not exist.'
           );
       }
     } catch {
@@ -91,22 +100,11 @@ export default {
 };
 
 function handlePreflight(request, corsDecision) {
-  const headers = new Headers();
   // For disallowed origins, respond with 403 and no allow-origin.
   if (request.headers.has('Origin') && !corsDecision.allowed) {
-    withCommonHeaders(headers, {
-      contentType: 'application/json; charset=utf-8',
-      corsDecision
-    });
-    return new Response(
-      JSON.stringify(
-        errorBody({
-          status: 403,
-          error: 'Forbidden',
-          message: 'Origin is not allowed.'
-        })
-      ),
-      { status: 403, headers }
+    return jsonResponse(
+      errorBody({ status: 403, error: 'Forbidden', message: 'Origin is not allowed.' }),
+      { status: 403, corsDecision }
     );
   }
 
@@ -115,26 +113,18 @@ function handlePreflight(request, corsDecision) {
   if (requestMethod) {
     const normalized = requestMethod.toUpperCase();
     if (!['GET', 'HEAD', 'OPTIONS'].includes(normalized)) {
-      withCommonHeaders(headers, {
-        contentType: 'application/json; charset=utf-8',
-        corsDecision
-      });
-      return new Response(
-        JSON.stringify(
-          errorBody({
-            status: 405,
-            error: 'Method Not Allowed',
-            message: 'Requested method is not allowed by CORS policy.'
-          })
-        ),
-        { status: 405, headers }
+      return jsonResponse(
+        errorBody({
+          status: 405,
+          error: 'Method Not Allowed',
+          message: 'Requested method is not allowed by CORS policy.'
+        }),
+        { status: 405, corsDecision }
       );
     }
   }
 
-  withCommonHeaders(headers, { contentType: 'text/plain; charset=utf-8', corsDecision });
-  headers.set('Content-Length', '0');
-  return new Response(null, { status: 204, headers });
+  return emptyResponse({ status: 204, corsDecision });
 }
 
 function handleUtility(path, request, url, config, corsDecision) {
@@ -145,7 +135,7 @@ function handleUtility(path, request, url, config, corsDecision) {
     case '/health':
       return handleHealth(request, url, corsDecision);
     case '/status':
-      return handleStatus(request, url, config, corsDecision);
+      return handleStatus(request, url, corsDecision);
     case '/version':
       return handleVersion(request, url, corsDecision);
     case '/robots.txt':
@@ -168,15 +158,18 @@ function handleUtility(path, request, url, config, corsDecision) {
 
 function handleDocs(request, url, config, corsDecision) {
   if (!isMethodAllowed(request, ['GET'])) {
-    return errorResponse(
-      request,
-      url,
-      corsDecision,
-      405,
-      'Method Not Allowed',
-      'Only GET and HEAD are supported on this endpoint.',
-      null,
-      { Allow: 'GET, HEAD, OPTIONS' }
+    return methodNotAllowedResponse(request, url, corsDecision);
+  }
+  const format = resolveFormat(request, url, { available: HTML_REPRESENTATIONS });
+  if (!format.acceptable) {
+    return notAcceptableResponse(
+      errorBody({
+        status: 406,
+        error: 'Not Acceptable',
+        message: 'Documentation is available as text/html.',
+        path: url.pathname
+      }),
+      { available: HTML_REPRESENTATIONS, corsDecision }
     );
   }
   const baseUrl = resolveBaseUrl(url, config);
@@ -184,13 +177,12 @@ function handleDocs(request, url, config, corsDecision) {
     baseUrl,
     canonicalBaseUrl: config.canonicalBaseUrl || baseUrl
   });
-  const headers = new Headers();
-  withCommonHeaders(headers, {
-    contentType: 'text/html; charset=utf-8',
+  const res = htmlResponse(html, {
     corsDecision,
+    varyAccept: true,
     cacheControl: 'public, max-age=300, s-maxage=3600'
   });
-  return maybeHead(request, htmlResponse(html, { status: 200, headers }));
+  return maybeHead(request, res);
 }
 
 function handleHealth(request, url, corsDecision) {
@@ -202,7 +194,7 @@ function handleHealth(request, url, corsDecision) {
     status: 'ok',
     timestamp: new Date().toISOString()
   };
-  return respond(request, url, corsDecision, payload, { cacheControl: 'no-store' });
+  return respond(request, url, corsDecision, payload);
 }
 
 function handleStatus(request, url, corsDecision) {
@@ -216,7 +208,7 @@ function handleStatus(request, url, corsDecision) {
     version: API_VERSION,
     timestamp: new Date().toISOString()
   };
-  return respond(request, url, corsDecision, payload, { cacheControl: 'no-store' });
+  return respond(request, url, corsDecision, payload);
 }
 
 function handleVersion(request, url, corsDecision) {
@@ -234,10 +226,7 @@ function handleVersion(request, url, corsDecision) {
 
 function handleRobots(request, corsDecision) {
   if (request.method.toUpperCase() !== 'GET' && request.method.toUpperCase() !== 'HEAD') {
-    const headers = new Headers();
-    withCommonHeaders(headers, { contentType: 'text/plain; charset=utf-8', corsDecision });
-    headers.set('Allow', 'GET, HEAD, OPTIONS');
-    return new Response('Method Not Allowed', { status: 405, headers });
+    return methodNotAllowedResponse(request, new URL(request.url), corsDecision);
   }
   const body = [
     'User-agent: *',
@@ -252,57 +241,35 @@ function handleRobots(request, corsDecision) {
     'Sitemap: https://ip.itisuniqueofficial.com/sitemap.xml',
     ''
   ].join('\n');
-  const headers = new Headers();
-  withCommonHeaders(headers, {
-    contentType: 'text/plain; charset=utf-8',
-    corsDecision,
-    cacheControl: 'public, max-age=3600, s-maxage=86400'
-  });
-  return maybeHead(request, new Response(body, { status: 200, headers }));
+  const res = textResponse(body, { corsDecision, cacheControl: STATIC_CACHE });
+  return maybeHead(request, res);
 }
 
 function handleSitemap(request, config, corsDecision) {
   if (request.method.toUpperCase() !== 'GET' && request.method.toUpperCase() !== 'HEAD') {
-    const headers = new Headers();
-    withCommonHeaders(headers, { contentType: 'application/xml; charset=utf-8', corsDecision });
-    headers.set('Allow', 'GET, HEAD, OPTIONS');
-    return new Response('Method Not Allowed', { status: 405, headers });
+    return methodNotAllowedResponse(request, new URL(request.url), corsDecision);
   }
-  const base = config.docsBaseUrl
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
-  const body = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>${base}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>
-  <url><loc>${base}/docs</loc><changefreq>weekly</changefreq><priority>0.9</priority></url>
-</urlset>
-`;
-  const headers = new Headers();
-  withCommonHeaders(headers, {
-    contentType: 'application/xml; charset=utf-8',
+  const baseUrl = config.docsBaseUrl || config.canonicalBaseUrl;
+  const body = renderSitemap({ baseUrl });
+  const res = xmlResponse(body, {
+    representation: 'sitemap',
     corsDecision,
-    cacheControl: 'public, max-age=3600, s-maxage=86400'
+    cacheControl: STATIC_CACHE
   });
-  return maybeHead(request, new Response(body, { status: 200, headers }));
+  return maybeHead(request, res);
 }
 
 function handleFavicon(request, corsDecision) {
   if (request.method.toUpperCase() !== 'GET' && request.method.toUpperCase() !== 'HEAD') {
-    const headers = new Headers();
-    withCommonHeaders(headers, { contentType: 'image/svg+xml; charset=utf-8', corsDecision });
-    headers.set('Allow', 'GET, HEAD, OPTIONS');
-    return new Response('Method Not Allowed', { status: 405, headers });
+    return methodNotAllowedResponse(request, new URL(request.url), corsDecision);
   }
-  const headers = new Headers();
-  withCommonHeaders(headers, {
-    contentType: 'image/svg+xml; charset=utf-8',
+  // Actual content is SVG, so the MIME type follows the representation, not the .ico path.
+  const res = xmlResponse(FAVICON_SVG, {
+    representation: 'svg',
     corsDecision,
     cacheControl: 'public, max-age=86400, s-maxage=86400'
   });
-  return maybeHead(request, new Response(FAVICON_SVG, { status: 200, headers }));
+  return maybeHead(request, res);
 }
 
 function handleApi(endpoint, request, url, config, corsDecision) {
@@ -331,56 +298,67 @@ function handleApi(endpoint, request, url, config, corsDecision) {
   }
 
   const format = resolveFormat(request, url);
-  if (format === 'invalid') {
-    return errorResponse(
-      request,
-      url,
-      corsDecision,
-      400,
-      'Bad Request',
-      "Invalid format. Supported values are 'json' and 'plain'."
+  if (!format.acceptable) {
+    return notAcceptableResponse(
+      errorBody({
+        status: 406,
+        error: 'Not Acceptable',
+        message: notAcceptableMessage(format),
+        path: url.pathname
+      }),
+      { available: API_REPRESENTATIONS, corsDecision }
     );
   }
 
   const meta = extractMetadata(request, config);
   const value = endpoint.handler(meta, request, url, config);
-  const pretty = wantsPretty(url);
+  return respondValue(request, corsDecision, value, { format, pretty: wantsPretty(url) });
+}
 
-  return respondValue(request, corsDecision, value, { format, pretty, endpoint });
+function notAcceptableMessage(format) {
+  return format.source === 'query'
+    ? 'Invalid format: the requested representation is not supported.'
+    : 'Not acceptable: no supported representation matches the Accept header.';
 }
 
 function respond(request, url, corsDecision, payload, { cacheControl = 'no-store' } = {}) {
   const format = resolveFormat(request, url);
-  if (format === 'invalid') {
-    return errorResponse(
-      request,
-      url,
-      corsDecision,
-      400,
-      'Bad Request',
-      "Invalid format. Supported values are 'json' and 'plain'."
+  if (!format.acceptable) {
+    return notAcceptableResponse(
+      errorBody({
+        status: 406,
+        error: 'Not Acceptable',
+        message: notAcceptableMessage(format),
+        path: url.pathname
+      }),
+      { available: API_REPRESENTATIONS, corsDecision }
     );
   }
-  const pretty = wantsPretty(url);
-  return respondValue(request, corsDecision, payload, { format, pretty, cacheControl });
+  return respondValue(request, corsDecision, payload, {
+    format,
+    pretty: wantsPretty(url),
+    cacheControl
+  });
 }
 
 function respondValue(
   request,
   corsDecision,
   value,
-  { format, pretty, cacheControl = 'no-store' } = {}
+  { format, pretty = false, cacheControl = 'no-store' } = {}
 ) {
-  const headers = new Headers();
-  withCommonHeaders(headers, { corsDecision, cacheControl });
-
-  if (format === 'plain') {
-    const text = toPlainText(value);
-    const res = textResponse(text, { status: 200, headers });
-    return maybeHead(request, res);
+  const options = { corsDecision, cacheControl, varyAccept: true };
+  let res;
+  if (format.representation === 'plain') {
+    res = textResponse(toPlainText(value), options);
+  } else if (format.representation === 'xml' || format.representation === 'xmlLegacy') {
+    res = xmlResponse(toXmlBody(value, { pretty }), {
+      ...options,
+      representation: format.representation
+    });
+  } else {
+    res = jsonResponse(value, { ...options, pretty });
   }
-
-  const res = jsonResponse(value, { pretty, status: 200, headers });
   return maybeHead(request, res);
 }
 
@@ -394,21 +372,20 @@ function errorResponse(
   details = null,
   extraHeaders
 ) {
-  const headers = new Headers();
-  withCommonHeaders(headers, { contentType: 'application/json; charset=utf-8', corsDecision });
-  if (extraHeaders && typeof extraHeaders === 'object') {
-    for (const [k, v] of Object.entries(extraHeaders)) {
-      headers.set(k, v);
-    }
-  }
   const body = errorBody({
     status,
     error,
     message,
-    path: new URL(request.url).pathname,
+    path: url.pathname,
     details: details || undefined
   });
-  const res = jsonResponse(body, { pretty: wantsPretty(url), status, headers });
+  const res = jsonResponse(body, {
+    status,
+    corsDecision,
+    pretty: wantsPretty(url),
+    varyAccept: true,
+    extraHeaders
+  });
   return maybeHead(request, res);
 }
 
@@ -425,11 +402,11 @@ function methodNotAllowedResponse(request, url, corsDecision) {
   );
 }
 
-async function maybeHead(request, response) {
+function maybeHead(request, response) {
   if (request.method.toUpperCase() !== 'HEAD') {
     return response;
   }
-  // Preserve headers/status, drop body.
+  // Preserve headers/status (including Content-Length), drop body.
   const headers = new Headers(response.headers);
   return new Response(null, { status: response.status, statusText: response.statusText, headers });
 }
@@ -441,7 +418,7 @@ function resolveBaseUrl(url, config) {
   return `${url.protocol}//${url.host}`;
 }
 
-function maybeRedirectToCanonical(url, config) {
+function maybeRedirectToCanonical(url, config, corsDecision) {
   const canonical = config.canonicalBaseUrl;
   if (!canonical) {
     return null;
@@ -483,14 +460,11 @@ function maybeRedirectToCanonical(url, config) {
   target.host = canonicalUrl.host;
   target.port = canonicalUrl.port;
 
-  return new Response(null, {
+  return emptyResponse({
     status: 301,
-    headers: {
-      Location: target.toString(),
-      'Cache-Control': 'public, max-age=3600',
-      'Referrer-Policy': 'no-referrer',
-      'X-Content-Type-Options': 'nosniff'
-    }
+    corsDecision,
+    cacheControl: 'public, max-age=3600',
+    extraHeaders: { Location: target.toString() }
   });
 }
 

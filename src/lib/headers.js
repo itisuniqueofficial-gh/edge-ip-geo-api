@@ -46,8 +46,8 @@ export function applySecurityHeaders(headers, { contentType = '' } = {}) {
   return headers;
 }
 
-export function applyCorsHeaders(headers, corsDecision) {
-  const { allowOrigin, varyOrigin } = corsDecision;
+export function applyCorsHeaders(headers, corsDecision = {}) {
+  const { allowOrigin, varyOrigin } = corsDecision || {};
 
   if (allowOrigin) {
     headers.set('Access-Control-Allow-Origin', allowOrigin);
@@ -68,7 +68,7 @@ export function applyCorsHeaders(headers, corsDecision) {
   return headers;
 }
 
-function appendVary(headers, value) {
+export function appendVary(headers, value) {
   const existing = headers.get('Vary');
   if (!existing) {
     headers.set('Vary', value);

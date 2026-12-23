@@ -433,12 +433,14 @@ export function renderDocsPage({ baseUrl, canonicalBaseUrl = baseUrl }) {
           <h2>Formats &amp; query parameters</h2>
           <p>Control the response format using a query parameter or the <code>Accept</code> header. The query parameter takes precedence.</p>
           <ul class="param-list">
-            <li><span class="pill">format=json</span> (default) — Returns a JSON response.</li>
-            <li><span class="pill">format=plain</span> (also <code>text</code>/<code>txt</code>) — Returns a plain-text response. For object endpoints, the JSON value is returned as text.</li>
-            <li><span class="pill">pretty=1</span> (also <code>true</code>/<code>yes</code>) — Pretty-prints JSON responses.</li>
+            <li><span class="pill">format=json</span> (default) — Returns <code>application/json; charset=utf-8</code>.</li>
+            <li><span class="pill">format=plain</span> (also <code>text</code>/<code>txt</code>) — Returns <code>text/plain; charset=utf-8</code>. For object endpoints, the JSON value is returned as text.</li>
+            <li><span class="pill">format=xml</span> — Returns valid XML as <code>application/xml; charset=utf-8</code>.</li>
+            <li><span class="pill">format=text-xml</span> — Legacy XML representation (<code>text/xml; charset=utf-8</code>).</li>
+            <li><span class="pill">pretty=1</span> (also <code>true</code>/<code>yes</code>) — Pretty-prints JSON and XML responses.</li>
           </ul>
           <div class="note">
-            <strong>Accept header:</strong> <code>Accept: application/json</code> returns JSON. <code>Accept: text/plain</code> returns plain text when JSON is not also requested.
+            <strong>Accept header:</strong> Quality values and wildcards are respected (<code>application/json</code>, <code>application/xml</code>, <code>text/xml</code>, <code>text/plain</code>, <code>*/*</code>). JSON is the deterministic default. Unsupported formats or unacceptable <code>Accept</code> headers return <code>406 Not Acceptable</code>.
           </div>
           <div class="grid-2" style="margin-top:16px;">
             <div class="example-block">
@@ -450,6 +452,12 @@ export function renderDocsPage({ baseUrl, canonicalBaseUrl = baseUrl }) {
               <span class="example-label">Plain text</span>
               <pre><code>GET ${safeBase}/country?format=plain
 # US</code></pre>
+            </div>
+            <div class="example-block">
+              <span class="example-label">XML</span>
+              <pre><code>GET ${safeBase}/country?format=xml
+# &lt;?xml version="1.0" encoding="UTF-8"?&gt;
+# &lt;response&gt;US&lt;/response&gt;</code></pre>
             </div>
           </div>
           <div class="example-block">
