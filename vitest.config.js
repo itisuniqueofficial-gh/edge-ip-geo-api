@@ -1,15 +1,15 @@
-import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config';
+import { defineConfig } from 'vitest/config';
+import { cloudflareTest } from '@cloudflare/vitest-pool-workers';
 
-export default defineWorkersConfig({
+export default defineConfig({
+  plugins: [cloudflareTest({ wrangler: { configPath: './wrangler.toml' } })],
   test: {
     include: ['test/**/*.test.js'],
-    poolOptions: {
-      workers: {
-        wrangler: { configPath: './wrangler.toml' },
-        miniflare: {
-          compatibilityDate: '2026-03-01'
-        }
-      }
+    coverage: {
+      provider: 'istanbul',
+      include: ['src/**/*.js'],
+      reporter: ['text', 'lcov'],
+      thresholds: { statements: 90, branches: 80, functions: 90, lines: 90 }
     }
   }
 });
