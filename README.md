@@ -75,7 +75,7 @@ Edge IP Geo API returns the caller's IP address and Cloudflare-derived geolocati
 
 ```bash
 curl -s "https://<your-worker>.workers.dev/country"
-# {"country":"US"}
+# "US"  (scalar endpoints return the bare JSON value, or null when unavailable)
 ```
 
 ### Plain text
@@ -150,7 +150,8 @@ CORS is enabled for public API use.
   CORS_ALLOWED_ORIGINS = "https://example.com,https://app.example.com"
   ```
 - Allowed methods: `GET, HEAD, OPTIONS`
-- Preflight (`OPTIONS`) requests are handled automatically
+- Preflight (`OPTIONS` with `Origin`) requests are handled automatically; a plain `OPTIONS` on a known route returns `204` with `Allow: GET, HEAD, OPTIONS`
+- With an allowlist, responses add `Vary: Origin` and only the matching origin is echoed (arbitrary origins are never reflected)
 - Disallowed origins receive a `403` JSON error
 
 ## IP detection & trust model
@@ -158,10 +159,9 @@ CORS is enabled for public API use.
 The API uses trusted Cloudflare metadata as the primary source of client IP information.
 
 - **Primary source:** `CF-Connecting-IP` (set by Cloudflare)
-- **IPv6 fallback:** `CF-Connecting-IPv6` (used when Cloudflare Pseudo IPv4 "Overwrite Headers" replaces `CF-Connecting-IP` with a Class E address, or when `CF-Connecting-IP` is absent on a Cloudflare-verified request)
-- **Enterprise/Managed Transform fallback:** `True-Client-IP` (only on Cloudflare-verified requests with `request.cf`)
-- **Optional trusted-proxy fallback:** `X-Real-IP` / `X-Forwarded-For` (left-most value) **only when** `TRUST_PROXY_HEADERS="true"`
-- **Default:** forwarding headers are ignored to prevent spoofing
+- **Pseudo IPv4:** when Cloudflare Pseudo IPv4 "Overwrite Headers" replaces `CF-Connecting-IP` with a Class E address (`240.0.0.0/4`), the real IPv6 from `CF-Connecting-IPv6` is returned. If no IPv6 header is present, the IP is reported as `null` rather than returning the synthetic address.
+- **Opt-in fallbacks (only when `TRUST_PROXY_HEADERS="true"`):** `CF-Connecting-IPv6` and `True-Client-IP` (on requests with `request.cf`), then `X-Real-IP` and the left-most `X-Forwarded-For` value. These are ordinary request headers that a client can forge, so they are ignored by default.
+- **Default:** forwarding headers are ignored to prevent spoofing and `ip` is `null` when `CF-Connecting-IP` is missing
 - Invalid IP values are rejected
 - IPv4-mapped IPv6 addresses are normalized to their IPv4 form in responses
 
@@ -171,7 +171,7 @@ The API uses trusted Cloudflare metadata as the primary source of client IP info
 
 ### Diagnostics
 
-All API responses include a non-identifying `X-IP-Detection` header (`ok:<source>`, `missing:missing-trusted-ip-headers`, or `invalid:<reason>`). `GET /diagnostics` returns structured JSON with the detection `status`, `reason`, `source`, `version`, `cfMetadataPresent`, and header presence states (`present`, `absent`, `invalid`, `untrusted`). It never returns actual IP addresses or sensitive headers, is `no-store` / `noindex, nofollow`, and is disallowed in `/robots.txt`.
+All API responses include a non-identifying `X-IP-Detection` header (`ok:<source>`, `missing:missing-trusted-ip-headers`, `missing:pseudo-ipv4-without-ipv6`, or `invalid:<reason>`). `GET /diagnostics` returns structured JSON with the detection `status`, `reason`, `source`, `version`, `cfMetadataPresent`, and header presence states (`present`, `absent`, `invalid`, `untrusted`). It never returns actual IP addresses or sensitive headers, is `no-store` / `noindex, nofollow`, and is disallowed in `/robots.txt`.
 
 ## Configuration
 
@@ -227,7 +227,7 @@ Documentation includes `<link rel="canonical">`, Open Graph/Twitter metadata, a 
 
 ### Prerequisites
 
-- Node.js 20+
+- Node.js 22.19+ (required by the current Wrangler/Miniflare dev tooling; the deployed Worker does not run on Node)
 - npm
 
 ### Install
@@ -256,6 +256,14 @@ npm test
 npm run lint
 npm run format
 ```
+
+### Coverage
+
+```bash
+npm run test:coverage
+```
+
+Thresholds are enforced in `vitest.config.js`.
 
 ### Full check (lint + format + tests)
 
@@ -297,6 +305,16 @@ A deploy workflow can be added if you want automated deployments. To enable it s
 - No cookies, authorization headers, API keys, or forwarding headers are exposed.
 - HTML output is escaped.
 - API responses are `no-store` (personalized data); docs/static assets are cacheable.
+- Pages contain no JavaScript. The CSP has no `script-src`/`connect-src` (inherits `default-src 'none'`) and allows inline styles only.
+- CI runs ESLint, Prettier, tests with coverage thresholds, Wrangler dry-run, `npm audit`, CodeQL, and dependency review. Third-party Actions are pinned to commit SHAs and workflows use read-only permissions.
+
+## Known limitations
+
+- Geolocation comes from Cloudflare's `request.cf` and is approximate. City, region, postal code and coordinates can be missing or inaccurate, and Cloudflare controls database updates. Missing values are returned as `null`.
+- `asOrganization` is exposed as `isp`; it is the AS organization, not necessarily the retail ISP.
+- If a zone strips visitor IP headers (Managed Transform "Remove visitor IP headers"), `ip` is `null`.
+- Local `wrangler dev` provides limited or synthetic `request.cf` data.
+- Development tooling needs Node.js 22.19+. The `overrides` in `package.json` pin patched transitive dependencies of the Vitest Workers pool; review them when upgrading it.
 
 ## Limitations
 
