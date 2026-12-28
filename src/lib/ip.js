@@ -247,8 +247,9 @@ function headerState(rawValue) {
  * Order:
  * 1. CF-Connecting-IP (set by Cloudflare, trusted). When Cloudflare Pseudo IPv4
  *    "Overwrite Headers" is enabled, prefer the real IPv6 in CF-Connecting-IPv6.
- * 2. CF-Connecting-IPv6 / True-Client-IP (Cloudflare-set headers, only on
- *    Cloudflare-verified requests)
+ *    A Pseudo IPv4 (240.0.0.0/4) without a real IPv6 yields null.
+ * 2. CF-Connecting-IPv6 / True-Client-IP, only when trustProxyHeaders is enabled
+ *    and the request carries Cloudflare metadata
  * 3. X-Real-IP / X-Forwarded-For (only when trustProxyHeaders is enabled)
  * 4. null (unknown) - we never guess
  */
@@ -258,21 +259,28 @@ export function getClientIp(request, { trustProxyHeaders = false } = {}) {
   const cfVerified = isCloudflareRequest(request);
 
   if (cfConnectingIp) {
-    if (isPseudoIpv4(cfConnectingIp) && cfConnectingIpv6) {
-      return { ip: cfConnectingIpv6, source: 'cf-connecting-ipv6' };
+    if (isPseudoIpv4(cfConnectingIp)) {
+      // Pseudo IPv4 ("Overwrite Headers") is a Cloudflare-generated stand-in for an
+      // IPv6 client, not a real address. Use the real IPv6 or report unknown.
+      return cfConnectingIpv6
+        ? { ip: cfConnectingIpv6, source: 'cf-connecting-ipv6' }
+        : { ip: null, source: 'none' };
     }
     return { ip: cfConnectingIp, source: 'cf-connecting-ip' };
   }
 
-  if (cfConnectingIpv6 && cfVerified) {
-    return { ip: cfConnectingIpv6, source: 'cf-connecting-ipv6' };
-  }
+  // Cloudflare always sets CF-Connecting-IP on real traffic. When it is absent,
+  // CF-Connecting-IPv6 and True-Client-IP are plain request headers a client can
+  // forge, so they are only honored under the explicit proxy-trust setting.
+  if (trustProxyHeaders) {
+    if (cfConnectingIpv6 && cfVerified) {
+      return { ip: cfConnectingIpv6, source: 'cf-connecting-ipv6' };
+    }
 
-  // Some Cloudflare setups expose True-Client-IP (Enterprise / Managed Transform).
-  // Only accept it on Cloudflare-verified requests to avoid client spoofing.
-  const trueClientIp = normalizeIp(request.headers.get('True-Client-IP'));
-  if (trueClientIp && cfVerified) {
-    return { ip: trueClientIp, source: 'true-client-ip' };
+    const trueClientIp = normalizeIp(request.headers.get('True-Client-IP'));
+    if (trueClientIp && cfVerified) {
+      return { ip: trueClientIp, source: 'true-client-ip' };
+    }
   }
 
   if (trustProxyHeaders) {
@@ -351,10 +359,20 @@ export function getClientIP(request, { trustProxyHeaders = false } = {}) {
   } else if (candidateHeaders.cfConnectingIp === 'invalid') {
     status = 'invalid';
     reason = 'invalid-cf-connecting-ip';
-  } else if (cfMetadataPresent && candidateHeaders.cfConnectingIpv6 === 'invalid') {
+  } else if (rawCfConnectingIp !== null && isPseudoIpv4(normalizeIp(rawCfConnectingIp) || '')) {
+    reason = 'pseudo-ipv4-without-ipv6';
+  } else if (
+    trustProxyHeaders &&
+    cfMetadataPresent &&
+    candidateHeaders.cfConnectingIpv6 === 'invalid'
+  ) {
     status = 'invalid';
     reason = 'invalid-cf-connecting-ipv6';
-  } else if (cfMetadataPresent && candidateHeaders.trueClientIp === 'invalid') {
+  } else if (
+    trustProxyHeaders &&
+    cfMetadataPresent &&
+    candidateHeaders.trueClientIp === 'invalid'
+  ) {
     status = 'invalid';
     reason = 'invalid-true-client-ip';
   } else if (trustProxyHeaders && candidateHeaders.xRealIp === 'invalid') {

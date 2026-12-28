@@ -153,20 +153,39 @@ describe('IP utilities', () => {
       });
     });
 
-    it('uses CF-Connecting-IPv6 when CF-Connecting-IP is absent on a Cloudflare request', () => {
+    it('uses CF-Connecting-IPv6 when CF-Connecting-IP is absent and proxy trust is enabled', () => {
       const result = getClientIp(
         req({ 'CF-Connecting-IPv6': '2401:db8::1' }, { cf: { colo: 'CDG' } }),
-        {}
+        { trustProxyHeaders: true }
       );
       expect(result).toEqual({ ip: '2401:db8::1', source: 'cf-connecting-ipv6' });
     });
 
-    it('uses True-Client-IP on Cloudflare-verified requests', () => {
+    it('uses True-Client-IP on Cloudflare-verified requests when proxy trust is enabled', () => {
       const result = getClientIp(
         req({ 'True-Client-IP': '203.0.113.7' }, { cf: { colo: 'CDG' } }),
-        {}
+        { trustProxyHeaders: true }
       );
       expect(result).toEqual({ ip: '203.0.113.7', source: 'true-client-ip' });
+    });
+
+    it('ignores forgeable fallback headers on Cloudflare requests by default', () => {
+      const result = getClientIp(
+        req(
+          { 'True-Client-IP': '203.0.113.7', 'CF-Connecting-IPv6': '2401:db8::1' },
+          { cf: { colo: 'CDG' } }
+        ),
+        {}
+      );
+      expect(result).toEqual({ ip: null, source: 'none' });
+    });
+
+    it('returns null for a Pseudo IPv4 without a real IPv6 address', () => {
+      const request = req({ 'CF-Connecting-IP': '240.0.0.1' }, { cf: { colo: 'CDG' } });
+      expect(getClientIp(request, {})).toEqual({ ip: null, source: 'none' });
+      const detection = getClientIP(request, {});
+      expect(detection.status).toBe('missing');
+      expect(detection.reason).toBe('pseudo-ipv4-without-ipv6');
     });
 
     it('ignores spoofed True-Client-IP and CF-Connecting-IPv6 without Cloudflare context', () => {

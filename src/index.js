@@ -54,9 +54,30 @@ export default {
       });
     }
 
-    // Only allow GET/HEAD/OPTIONS at the edge
     const method = request.method.toUpperCase();
-    if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+
+    // Plain OPTIONS (no Origin) on a known route: advertise the allowed methods.
+    if (method === 'OPTIONS') {
+      const optionsRoute = matchRoute(url.pathname);
+      if (optionsRoute.type === 'not_found') {
+        return errorResponse(
+          request,
+          url,
+          corsDecision,
+          404,
+          'Not Found',
+          'The requested endpoint does not exist.'
+        );
+      }
+      return emptyResponse({
+        status: 204,
+        corsDecision,
+        extraHeaders: { Allow: 'GET, HEAD, OPTIONS' }
+      });
+    }
+
+    // Only allow GET/HEAD at the edge (OPTIONS handled above)
+    if (method !== 'GET' && method !== 'HEAD') {
       return errorResponse(
         request,
         url,
@@ -144,7 +165,7 @@ function handleUtility(path, request, url, config, corsDecision) {
     case '/diagnostics':
       return handleDiagnostics(request, config, corsDecision);
     case '/robots.txt':
-      return handleRobots(request, corsDecision);
+      return handleRobots(request, config, corsDecision);
     case '/sitemap.xml':
       return handleSitemap(request, config, corsDecision);
     case '/favicon.ico':
@@ -265,7 +286,7 @@ function handleDiagnostics(request, config, corsDecision) {
   });
 }
 
-function handleRobots(request, corsDecision) {
+function handleRobots(request, config, corsDecision) {
   if (request.method.toUpperCase() !== 'GET' && request.method.toUpperCase() !== 'HEAD') {
     return methodNotAllowedResponse(request, new URL(request.url), corsDecision);
   }
@@ -280,7 +301,7 @@ function handleRobots(request, corsDecision) {
     'Disallow: /tls',
     'Disallow: /headers',
     'Disallow: /diagnostics',
-    'Sitemap: https://ip.itisuniqueofficial.com/sitemap.xml',
+    `Sitemap: ${config.canonicalBaseUrl}/sitemap.xml`,
     ''
   ].join('\n');
   const res = textResponse(body, { corsDecision, cacheControl: STATIC_CACHE });
@@ -291,7 +312,7 @@ function handleSitemap(request, config, corsDecision) {
   if (request.method.toUpperCase() !== 'GET' && request.method.toUpperCase() !== 'HEAD') {
     return methodNotAllowedResponse(request, new URL(request.url), corsDecision);
   }
-  const baseUrl = config.docsBaseUrl || config.canonicalBaseUrl;
+  const baseUrl = config.canonicalBaseUrl;
   const body = renderSitemap({ baseUrl });
   const res = xmlResponse(body, {
     representation: 'sitemap',

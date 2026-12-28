@@ -21,7 +21,7 @@ function metaBase(meta) {
   };
 }
 
-export function getEndpoints() {
+function buildEndpoints() {
   return [
     // Basic
     {
@@ -223,8 +223,16 @@ export function getEndpoints() {
   ];
 }
 
+// Built once per isolate; the definitions are static and never mutated.
+const ENDPOINTS = Object.freeze(buildEndpoints());
+const ENDPOINTS_BY_PATH = new Map(ENDPOINTS.map((e) => [e.path, e]));
+
+export function getEndpoints() {
+  return ENDPOINTS;
+}
+
 export function getEndpointByPath(pathname) {
-  return getEndpoints().find((e) => e.path === pathname) || null;
+  return ENDPOINTS_BY_PATH.get(pathname) || null;
 }
 
 export function listEndpointPaths() {

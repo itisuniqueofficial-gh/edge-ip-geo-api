@@ -112,17 +112,28 @@ describe('Client IP endpoints and routing', () => {
     expect(data).toEqual({ ip: null, version: null });
   });
 
-  it('uses trusted Cloudflare-verified fallbacks when CF-Connecting-IP is absent', async () => {
+  it('ignores forgeable fallback headers by default when CF-Connecting-IP is absent', async () => {
+    const { data } = await fetchJson(app, '/ip', {
+      ip: null,
+      headers: { 'CF-Connecting-IPv6': '2401:db8::1', 'True-Client-IP': '203.0.113.7' }
+    });
+    expect(data).toEqual({ ip: null, version: null });
+  });
+
+  it('uses fallbacks when CF-Connecting-IP is absent and proxy trust is enabled', async () => {
+    const env = { TRUST_PROXY_HEADERS: 'true' };
     const ipv6 = await fetchJson(app, '/ip', {
       ip: null,
-      headers: { 'CF-Connecting-IPv6': '2401:db8::1' }
+      headers: { 'CF-Connecting-IPv6': '2401:db8::1' },
+      env
     });
     expect(ipv6.res.headers.get('x-ip-detection')).toBe('ok:cf-connecting-ipv6');
     expect(ipv6.data).toEqual({ ip: '2401:db8::1', version: 6 });
 
     const tci = await fetchJson(app, '/ip/version', {
       ip: null,
-      headers: { 'True-Client-IP': '203.0.113.7' }
+      headers: { 'True-Client-IP': '203.0.113.7' },
+      env
     });
     expect(tci.res.headers.get('x-ip-detection')).toBe('ok:true-client-ip');
     expect(tci.data).toBe(4);

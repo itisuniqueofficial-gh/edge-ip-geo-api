@@ -342,7 +342,7 @@ echo $data['country'] . PHP_EOL;</code></pre>
           <h2>Security</h2>
           <ul class="param-list">
             <li><strong>No API keys:</strong> Public endpoints require no credentials or secrets.</li>
-            <li><strong>Strict IP trust:</strong> Client IP comes from Cloudflare's trusted <code>CF-Connecting-IP</code> (with verified <code>CF-Connecting-IPv6</code> / <code>True-Client-IP</code> fallbacks). <code>X-Forwarded-For</code> and <code>X-Real-IP</code> are ignored unless <code>TRUST_PROXY_HEADERS</code> is explicitly enabled.</li>
+            <li><strong>Strict IP trust:</strong> Client IP comes from Cloudflare's trusted <code>CF-Connecting-IP</code> (a Pseudo IPv4 is replaced by <code>CF-Connecting-IPv6</code> or reported as <code>null</code>). <code>CF-Connecting-IPv6</code> fallback, <code>True-Client-IP</code>, <code>X-Forwarded-For</code> and <code>X-Real-IP</code> are ignored unless <code>TRUST_PROXY_HEADERS</code> is explicitly enabled.</li>
             <li><strong>Safe headers:</strong> Every response includes <code>X-Content-Type-Options: nosniff</code>, a restrictive Content-Security-Policy, and standard security headers. <code>/headers</code> exposes only an allowlist of non-sensitive headers.</li>
             <li><strong>No MIME confusion:</strong> Response bodies, MIME types, charsets, and <code>Vary</code> headers are generated centrally and validated.</li>
           </ul>

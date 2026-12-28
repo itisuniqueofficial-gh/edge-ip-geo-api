@@ -104,7 +104,8 @@ describe('Security headers', () => {
     const csp = res.headers.get('content-security-policy');
     expect(csp).toContain("default-src 'none'");
     expect(csp).toContain("style-src 'self' 'unsafe-inline'");
-    expect(csp).toContain("script-src 'self' 'unsafe-inline'");
+    expect(csp).not.toContain('script-src');
+    expect(csp).not.toContain("'unsafe-eval'");
     expect(csp).toContain("frame-ancestors 'none'");
   });
 

@@ -18,7 +18,8 @@ export function resolveCors(request, config) {
     if (allowed.includes('*')) {
       return { allowed: true, allowOrigin: '*', varyOrigin: false };
     }
-    return { allowed: true, allowOrigin: null, varyOrigin: false };
+    // With an allowlist the response differs by Origin, so shared caches must key on it.
+    return { allowed: true, allowOrigin: null, varyOrigin: true };
   }
 
   let originNormalized;
